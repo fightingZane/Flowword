@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Icon } from './Icons';
 let activeUtterance: SpeechSynthesisUtterance | undefined;
 
 // SpeechButton 用浏览器语音朗读text，lang默认英语，不调用翻译模型，实际音色和离线能力由浏览器决定
@@ -15,5 +16,5 @@ export function SpeechButton({ text, lang = 'en-US' }: { text: string; lang?: st
     next.onerror = (event) => { if (!['canceled', 'interrupted'].includes(event.error)) setError('朗读不可用，请检查浏览器语音'); };
     utterance.current = next; activeUtterance = next; next.onend = () => { if (activeUtterance === next) activeUtterance = undefined; }; setError(''); window.speechSynthesis.speak(next);
   }
-  return <span className="fw-speech"><button type="button" aria-label={`朗读 ${text}`} title="美式英语朗读，可重复点击" onClick={(event) => { if (event.nativeEvent.isTrusted) speak('en-US'); }}>美音 ♪</button><button type="button" aria-label={`英音朗读 ${text}`} title="英式英语朗读，实际声音由浏览器可用语音决定" onClick={(event) => { if (event.nativeEvent.isTrusted) speak('en-GB'); }}>英音 ♪</button>{error && <span role="status">{error}</span>}</span>;
+  return <span className="fw-speech"><button type="button" aria-label={`朗读 ${text}`} title="美式英语朗读，可重复点击" onClick={(event) => { if (event.nativeEvent.isTrusted) speak('en-US'); }}><Icon name="speaker" size={16} />美</button><button type="button" aria-label={`英音朗读 ${text}`} title="英式英语朗读，实际声音由浏览器可用语音决定" onClick={(event) => { if (event.nativeEvent.isTrusted) speak('en-GB'); }}><Icon name="speaker" size={16} />英</button>{error && <span role="status">{error}</span>}</span>;
 }

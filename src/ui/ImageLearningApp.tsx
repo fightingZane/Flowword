@@ -7,6 +7,7 @@ import type { ContextExpression } from '../services/cloud';
 import { requestLearningMessage } from '../services/learning';
 import { SaveEntryForm } from './SaveEntryForm';
 import { EmbeddedSettings } from './EmbeddedSettings';
+import { FlowMark, Icon } from './Icons';
 
 export interface ImageCaptureRequest { requestId: string; url: string; title: string; expires: number }
 type ImagePhase = 'selecting' | 'adjusting' | 'snapshotting' | 'recognizing' | 'ready' | 'error';
@@ -164,20 +165,20 @@ export function ImageLearningApp({ request, onClose, autoTranslate, online, font
   </div>;
   return <section className="fw-app fw-selection fw-image-result" data-theme={theme} data-expanded="true" aria-label="FlowWord 图片翻译" style={{ ...position, height: settingsOpen ? Math.min(640, innerHeight - position.top - 12) : undefined, maxHeight: Math.max(180, innerHeight - position.top - 12), resize: 'both', overflow: 'hidden', minWidth: 240, minHeight: 180, fontSize: displayFont, '--fw-font': `${displayFont}px` } as React.CSSProperties}>
     <header data-draggable="true" onPointerDown={(event) => { if ((event.target as Element).closest('button')) return; moving.current = { x: event.clientX, y: event.clientY, ...position }; event.currentTarget.setPointerCapture(event.pointerId); }} onPointerMove={(event) => { const move = moving.current; if (move) setPosition({ left: Math.max(12, Math.min(innerWidth - 240, move.left + event.clientX - move.x)), top: Math.max(12, Math.min(innerHeight - 100, move.top + event.clientY - move.y)) }); }} onPointerUp={() => { moving.current = null; }}>
-      <strong>图片翻译</strong><span className="fw-selection-actions"><button type="button" onClick={() => setSettingsOpen((value) => !value)}>{settingsOpen ? '返回翻译' : '设置'}</button><button type="button" onClick={close} aria-label="关闭图片翻译">×</button></span>
+      <span className="fw-selection-brand"><FlowMark size={18} /></span><strong>图片翻译</strong><span className="fw-selection-actions"><button type="button" onClick={() => setSettingsOpen((value) => !value)}>{settingsOpen ? '返回翻译' : '设置'}</button><button type="button" className="fw-icon-button" onClick={close} aria-label="关闭图片翻译"><Icon name="close" size={18} /></button></span>
     </header><div className="fw-selection-content">
       {settingsOpen && <EmbeddedSettings view="image" />}
       {phase === 'recognizing' && <p role="status">正在本机识别图片文字，截图不会上传</p>}
       {phase === 'ready' && !draft && !settingsOpen && <>
-        <label>识别文字，可修改<textarea aria-label="图片识别文字" maxLength={IMAGE_LIMITS.text} value={text} onChange={(event) => editText(event.target.value)} /></label>
+        <label className="fw-image-text">识别文字，可修改<textarea aria-label="图片识别文字" lang="en" maxLength={IMAGE_LIMITS.text} value={text} onChange={(event) => editText(event.target.value)} /></label>
         <div className="fw-selection-result-actions"><button className="fw-selection-primary" type="button" disabled={translating || !text.trim()} onClick={() => void translate()}>{translating ? '正在翻译' : translation ? '重试翻译' : '翻译文字'}</button><button type="button" disabled={explaining || !text.trim()} onClick={() => void translate(undefined, 'context')}>{explaining ? '正在释义' : '词语释义'}</button><button type="button" onClick={() => void navigator.clipboard.writeText(text).then(() => setNotice('已复制识别文字')).catch(() => setNotice('复制失败，请手动选择'))}>复制文字</button></div>
-        {translation && <><p className="fw-selection-translation">{translation}</p><button type="button" disabled={saved.includes(text) || text.length > 2000} onClick={() => collect(text, translation, 'sentence')}>{saved.includes(text) ? '已加入' : '收藏这段文字'}</button></>}
+        {translation && <><p className="fw-selection-translation">{translation}</p><button type="button" className="fw-retry" disabled={saved.includes(text) || text.length > 2000} onClick={() => collect(text, translation, 'sentence')}>{saved.includes(text) ? '已加入' : '收藏这段文字'}</button></>}
         {text.length > 2000 && <p className="fw-selection-muted">整段收藏最多两千字符，可先精简识别文字再收藏</p>}
-        {expressions.map((item) => <article key={item.text}><div><strong>{item.text}</strong><button type="button" disabled={saved.includes(item.text)} onClick={() => collect(item.text, item.meaning, item.kind, item.partOfSpeech)}>{saved.includes(item.text) ? '已加入' : '收藏'}</button></div><p>{item.meaning}</p></article>)}
+        {expressions.map((item) => <article key={item.text} className="fw-candidate" data-state={saved.includes(item.text) ? 'saved' : 'new'}><div className="fw-candidate-title"><strong lang="en">{item.text}</strong><span className="fw-kind">{item.partOfSpeech}</span><button type="button" data-saved={saved.includes(item.text)} disabled={saved.includes(item.text)} onClick={() => collect(item.text, item.meaning, item.kind, item.partOfSpeech)}>{saved.includes(item.text) ? '已加入' : '收藏'}</button></div><p>{item.meaning}</p></article>)}
         <p className="fw-selection-muted">本地 OCR{confidence !== undefined ? ` · 识别置信度 ${Math.round(confidence)}%` : ''} · 请核对专有名词和小字</p>
       </>}
       {draft && !settingsOpen && <SaveEntryForm draft={draft} onSave={save} onCancel={() => setDraft(null)} />}
-      {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
+      {error && <p role="alert">{error}</p>}{notice && <p role="status" className="fw-selection-status">{notice}</p>}
     </div>
   </section>;
 }

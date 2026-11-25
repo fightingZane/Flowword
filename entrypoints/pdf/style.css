@@ -1,259 +1,33 @@
-:root {
-  color-scheme: dark;
-  font: 16px/1.65 "Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
-  background: #0d1814;
-  color: #edf3ed;
-  scrollbar-width: thin;
-  scrollbar-color: #3d5a4d #0d1814;
-}
-* { box-sizing: border-box; }
-body { margin: 0; background: #0d1814; color: #edf3ed; }
-
-.pdf-shell {
-  max-width: 1020px;
-  margin: 0 auto;
-  padding: 24px 24px 40px;
-}
-
-.pdf-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-  padding-bottom: 18px;
-  border-bottom: 1px solid #2d443a;
-}
-
-.pdf-brand {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-}
-
-.pdf-logo {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  background: #b9dec5;
-  color: #10281c;
-  flex-shrink: 0;
-}
-
-.pdf-brand > div {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.pdf-brand strong {
-  font-size: 18px;
-  font-weight: 600;
-  color: #edf3ed;
-}
-
-.pdf-tagline {
-  font-size: 13px;
-  color: #94aa9b;
-}
-
-.pdf-upload-btn {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 9px 16px;
-  border-radius: 10px;
-  background: #b9dec5;
-  color: #10281c;
-  font-weight: 600;
-  font-size: 14.5px;
-  cursor: pointer;
-  transition: background 0.15s;
-}
-
-.pdf-upload-btn:hover { background: #cdebd6; }
-.pdf-upload-btn:focus-within { outline: 2px solid #b9dec5; outline-offset: 3px; }
-
-.pdf-sr-input {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  opacity: 0;
-  overflow: hidden;
-}
-
-.pdf-desc {
-  margin: 14px 0 0;
-  font-size: 14px;
-  color: #94aa9b;
-}
-
-.pdf-nav {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin-top: 16px;
-  padding: 12px 16px;
-  border-radius: 12px;
-  border: 1px solid #2d443a;
-  background: #172721;
-}
-
-.pdf-filename {
-  font-size: 15px;
-  font-weight: 600;
-  color: #edf3ed;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 100%;
-}
-
-.pdf-pager {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.pdf-page-num {
-  font-size: 14px;
-  color: #b9dec5;
-  font-variant-numeric: tabular-nums;
-  min-width: 54px;
-  text-align: center;
-}
-
-.pdf-shell button {
-  font: 500 14px/1.4 inherit;
-  color: #edf3ed;
-  border: 1px solid #2d443a;
-  background: #1e3129;
-  border-radius: 9px;
-  padding: 7px 13px;
-  cursor: pointer;
-  transition: background 0.15s, border-color 0.15s;
-}
-
-.pdf-shell button:hover:not(:disabled) {
-  background: #253c32;
-  border-color: #466958;
-}
-
-.pdf-shell button:disabled { opacity: 0.45; cursor: default; }
-.pdf-shell button:focus-visible { outline: 2px solid #b9dec5; outline-offset: 2px; }
-
-.pdf-shell .pdf-primary-btn {
-  background: #b9dec5;
-  border-color: #b9dec5;
-  color: #10281c;
-  font-weight: 600;
-}
-
-.pdf-shell .pdf-primary-btn:hover:not(:disabled) {
-  background: #cdebd6;
-  border-color: #cdebd6;
-}
-
-.pdf-status {
-  margin: 14px 0 0;
-  padding: 10px 14px;
-  border-radius: 10px;
-  border: 1px solid #2d443a;
-  background: #172721;
-  color: #b9dec5;
-  font-size: 14px;
-}
-
-.pdf-status.is-warn {
-  border-color: rgba(240, 179, 149, 0.4);
-  background: rgba(240, 179, 149, 0.1);
-  color: #f0b395;
-}
-
-.pdf-text {
-  white-space: pre-wrap;
-  background: #172721;
-  border: 1px solid #2d443a;
-  border-radius: 16px;
-  padding: 30px 34px;
-  margin-top: 18px;
-  font-size: 17px;
-  line-height: 1.9;
-  color: #e4efe6;
-  overflow-wrap: anywhere;
-  min-height: 58vh;
-}
-
-.pdf-bubble {
-  position: fixed;
-  right: 24px;
-  bottom: 24px;
-  width: 440px;
-  max-width: calc(100vw - 24px);
-  max-height: calc(100vh - 24px);
-  min-width: 240px;
-  overflow: auto;
-  resize: both;
-  padding: 18px 20px;
-  border: 1px solid #466958;
-  border-radius: 16px;
-  background: #172721;
-  box-shadow: 0 18px 52px rgba(0, 0, 0, 0.52);
-  z-index: 99;
-}
-
-.pdf-bubble-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid #2d443a;
-}
-
-.pdf-picked {
-  margin: 12px 0;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font-size: 16px;
-  line-height: 1.65;
-  color: #edf3ed;
-}
-
-.pdf-bubble-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 12px;
-}
-
-.pdf-bubble .fw-speech {
-  display: inline-flex;
-  gap: 6px;
-}
-
-.pdf-translation {
-  margin: 12px 0;
-  padding: 12px 14px;
-  border-radius: 10px;
-  border: 1px solid rgba(185, 222, 197, 0.28);
-  background: #1e3129;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font-size: 16px;
-  line-height: 1.75;
-  color: #edf3ed;
-}
-
-@media (max-width: 600px) {
-  .pdf-shell { padding: 16px 14px 28px; }
-  .pdf-text { padding: 18px 16px; font-size: 16px; }
-  .pdf-bubble { right: 12px; bottom: 12px; padding: 14px; }
-}
+/* PDF 文字阅读 · 对照 Edge 阅读工具栏，正文像一页纸，选文解释在旁边 */
+html:has(.pdf-shell), body:has(> #root > .pdf-shell) { margin: 0; background: var(--fw-desk); scrollbar-width: thin; scrollbar-color: var(--fw-strong) transparent; }
+.pdf-shell { min-height: 100vh; background: var(--fw-desk); }
+.pdf-header { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-height: 48px; padding: 6px 16px; border-bottom: 1px solid var(--fw-line); background: var(--fw-paper); }
+.pdf-logo { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 5px; background: linear-gradient(135deg, #2b88d8, #0b4fa3); color: #fff; }
+.pdf-brand { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; flex: 1 1 180px; min-width: 0; }
+.pdf-brand strong { overflow: hidden; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.pdf-tagline { color: var(--fw-ink2); font-size: 14px; }
+.pdf-pager { display: flex; align-items: center; gap: 2px; }
+.fw-app .pdf-pager button { width: 34px; height: 34px; padding: 0; }
+.pdf-page-num { display: inline-flex; align-items: center; gap: 6px; padding: 0 4px; color: var(--fw-ink2); font-variant-numeric: tabular-nums; }
+.fw-app .pdf-page-num input { width: 56px; padding: 4px 4px 5px; text-align: center; font-variant-numeric: tabular-nums; }
+.pdf-upload-btn { position: relative; display: inline-flex; align-items: center; gap: 8px; min-height: 34px; padding: 5px 12px 6px; border: 1px solid color-mix(in srgb, var(--fw-green) 92%, #fff); border-bottom-color: color-mix(in srgb, var(--fw-green) 72%, #000); border-radius: var(--fw-r1); background: var(--fw-green); color: var(--fw-on-green); line-height: 1.4; }
+.pdf-upload-btn:hover { background: color-mix(in srgb, var(--fw-green) 90%, var(--fw-paper)); }
+.pdf-upload-btn[data-quiet="true"] { border-color: var(--fw-line2); border-top-color: var(--fw-edge-top); border-bottom-color: var(--fw-edge-bottom); background: var(--fw-well); color: var(--fw-ink); }
+.pdf-upload-btn[data-quiet="true"]:hover { background: var(--fw-well-hover); }
+.pdf-upload-btn:has(input:focus-visible) { outline: 2px solid var(--fw-guide); outline-offset: 1px; }
+.fw-app .pdf-sr-input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: default; }
+.pdf-body { display: grid; grid-template-columns: minmax(0, 800px); justify-content: center; align-items: start; gap: 16px; padding: 20px 20px 56px; }
+.pdf-shell[data-picked="true"] .pdf-body { grid-template-columns: minmax(0, 740px) minmax(300px, 380px); }
+.pdf-page { display: grid; gap: 8px; min-width: 0; }
+.pdf-status { min-height: 46px; padding: 10px 16px; border: 1px solid var(--fw-line); border-radius: var(--fw-r1); background: var(--fw-wash); }
+.pdf-status.is-warn { background: var(--fw-mark-soft); color: var(--fw-mark-ink); }
+.pdf-text { min-height: 70vh; padding: 48px clamp(22px, 5vw, 64px); border: 1px solid var(--fw-line); border-radius: var(--fw-r1); background: var(--fw-paper); color: var(--fw-ink); box-shadow: 0 2px 4px #0000000d; font-size: 19px; line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pdf-text[data-empty="true"] { display: grid; place-items: center; color: var(--fw-ink2); font-size: 16px; text-align: center; }
+.pdf-bubble { position: sticky; top: 68px; display: grid; gap: 10px; max-height: calc(100vh - 88px); padding: 8px 16px 16px; overflow: auto; border: 1px solid var(--fw-line); border-radius: var(--fw-r2); background: var(--fw-paper); animation: fw-in 187ms var(--fw-ease); scrollbar-width: thin; scrollbar-color: var(--fw-strong) transparent; }
+.pdf-bubble-head { display: flex; align-items: center; justify-content: space-between; margin-right: -8px; }
+.pdf-bubble-head strong { font-weight: 600; }
+.pdf-picked { max-height: 40vh; overflow: auto; font: 600 18px/1.5 var(--fw-display); overflow-wrap: anywhere; }
+.pdf-bubble-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pdf-translation { padding-top: 10px; border-top: 1px solid var(--fw-line); font-size: 17px; line-height: 1.65; overflow-wrap: anywhere; }
+@media (max-width: 900px) { .pdf-shell[data-picked="true"] .pdf-body { grid-template-columns: minmax(0, 800px); padding-bottom: 46vh; } .pdf-bubble { position: fixed; z-index: 6; top: auto; right: 10px; bottom: 10px; left: 10px; max-height: 44vh; box-shadow: var(--fw-shadow-panel); } }
+@media (max-width: 560px) { .pdf-tagline { display: none; } .pdf-body { padding: 12px 10px 40px; } .pdf-text { padding: 24px 18px; } }

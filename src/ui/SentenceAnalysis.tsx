@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { browser } from 'wxt/browser';
+import { Icon } from './Icons';
 
 // SentenceAnalysis 按显式点击解析text句子的主干与从句，换句或卸载取消旧任务，不自动请求模型
 export function SentenceAnalysis({ text }: { text: string }) {
@@ -13,5 +14,5 @@ export function SentenceAnalysis({ text }: { text: string }) {
     catch (failure) { if (current.current === id) setError(failure instanceof Error ? failure.message : '解析失败'); }
     finally { if (current.current === id) setBusy(false); }
   }
-  return <div className="fw-sentence-analysis"><button type="button" className="fw-retry" disabled={busy} onClick={(event) => { if (event.isTrusted) void analyze(); }}>{busy ? '正在解析句子…' : result ? '重新解析句子' : '解析句子结构'}</button>{result && <details open><summary>句子主干与语法 · AI解析</summary><p style={{ whiteSpace: 'pre-wrap', lineHeight: 1.7 }}>{result}</p></details>}{error && <p role="status">{error}</p>}</div>;
+  return <div className="fw-sentence-analysis"><button type="button" className="fw-retry" disabled={busy} onClick={(event) => { if (event.isTrusted) void analyze(); }}><Icon name="layers" size={16} />{busy ? '正在解析句子…' : result ? '重新解析句子' : '解析句子结构'}</button>{result && <details open><summary>句子主干与语法 · AI解析</summary><p style={{ whiteSpace: 'pre-wrap', lineHeight: 1.7 }}>{result}</p></details>}{error && <p role="status">{error}</p>}</div>;
 }

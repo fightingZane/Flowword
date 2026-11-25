@@ -23,13 +23,13 @@ function chunk(type, content) {
 function distance(x, y, a, b) {
   const dx = b[0] - a[0];
   const dy = b[1] - a[1];
-  const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy)));
+  const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1)));
   return Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t);
 }
 
+// 两行字幕与句末停顿组成字母 F，第二行略淡，线段依次为起点、终点、半宽与不透明度
 const lines = [
-  [[8, 23], [8, 9], 1.7], [[8, 9], [24, 9], 1.7], [[8, 16], [20, 16], 1.7],
-  [[20, 23], [24, 19], 1.2], [[24, 19], [28, 23], 1.2],
+  [[10, 8.6], [10, 23.6], 1.85, 1], [[10, 8.6], [22.4, 8.6], 1.85, 1], [[10, 16], [18.6, 16], 1.85, .82], [[21.4, 22.9], [21.4, 22.9], 2.35, 1],
 ];
 await mkdir('public/icons', { recursive: true });
 for (const size of [16, 32, 48, 128, 256]) {
@@ -40,11 +40,13 @@ for (const size of [16, 32, 48, 128, 256]) {
       for (let sy = 0; sy < 3; sy++) for (let sx = 0; sx < 3; sx++) {
         const px = (x + (sx + 0.5) / 3) * 32 / size;
         const py = (y + (sy + 0.5) / 3) * 32 / size;
-        const cx = Math.max(9, Math.min(23, px));
-        const cy = Math.max(9, Math.min(23, py));
-        const opaque = Math.hypot(px - cx, py - cy) <= 9;
-        const ink = lines.some(([a, b, radius]) => distance(px, py, a, b) <= radius);
-        const rgb = ink ? [223, 235, 200] : [53, 95, 71];
+        const cx = Math.max(8, Math.min(24, px));
+        const cy = Math.max(8, Math.min(24, py));
+        const opaque = Math.hypot(px - cx, py - cy) <= 7.2;
+        const ink = Math.max(0, ...lines.map(([from, to, radius, alpha]) => distance(px, py, from, to) <= radius ? alpha : 0));
+        const t = Math.max(0, Math.min(1, (px + py) / 64));
+        const base = [43, 136, 216].map((value, index) => value + ([11, 79, 163][index] - value) * t);
+        const rgb = base.map((value) => value + (255 - value) * ink);
         for (let c = 0; c < 3; c++) colors[c] += rgb[c] / 9;
         colors[3] += opaque ? 255 / 9 : 0;
       }

@@ -10,6 +10,7 @@
 
 ## 开发与维护
 
+- [前端重新设计（Fluent / WinUI 3）](design/fluent-redesign.md)
 - [0.10 视频、文字与图片学习](changes/0.10.0.md)
 
 - [0.9.3 准确性、个人反馈与运行效率](changes/0.9.3.md)

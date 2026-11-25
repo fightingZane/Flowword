@@ -1,23 +1,42 @@
-.fw-word-lookup { color:var(--fw-ink); width:100%; min-width:0; }
-.fw-word-lookup header,.fw-lookup-title { display:flex; align-items:center; justify-content:space-between; gap:12px; }
-.fw-word-lookup h2 { margin:0; font-size:1.25em; font-weight:500; }
-.fw-word-lookup header p,.fw-word-lookup small,.fw-lookup-hint,.fw-lookup-sources h3 span { color:var(--fw-muted); font-size:1em; }
-.fw-word-lookup button { color:var(--fw-green); background:var(--fw-wash); border:1px solid var(--fw-line); border-radius:8px; padding:8px 11px; font:inherit; font-size:1em; cursor:pointer; }
-.fw-word-lookup button:disabled { opacity:.5; cursor:wait; }
-.fw-word-lookup form { margin:20px 0; display:grid; gap:8px; }
-.fw-word-lookup label { font-size:1em; }
-.fw-lookup-input { display:flex; gap:8px; }
-.fw-lookup-input input { min-width:0; flex:1; border:1px solid var(--fw-line); border-radius:9px; background:var(--fw-wash); color:var(--fw-ink); padding:11px; font:inherit; }
-.fw-word-lookup input:focus-visible,.fw-word-lookup button:focus-visible { outline:2px solid var(--fw-green); outline-offset:2px; }
-.fw-word-lookup h3 { margin:12px 0; font-size:1.1em; font-weight:500; }
-.fw-word-lookup h4 { margin:22px 0 10px; font-size:1em; color:var(--fw-muted); }
-.fw-word-lookup p { line-height:1.65; overflow-wrap:anywhere; white-space:pre-wrap; }
-.fw-word-lookup blockquote { margin:12px 0; border-left:2px solid var(--fw-line); padding:1px 14px; }
-.fw-word-lookup blockquote p + p { color:var(--fw-muted); font-size:1em; }
-.fw-lookup-sources { margin-top:24px; border-top:1px solid var(--fw-line); padding-top:10px; }
-.fw-lookup-sources article { padding:10px 0 16px; border-bottom:1px solid var(--fw-line); }
-.fw-lookup-sources button { max-width:100%; overflow-wrap:anywhere; text-align:left; }
-.fw-word-lookup{font-size:max(17px,1em)}
-.fw-word-lookup :is(header p,small,.fw-lookup-hint,.fw-lookup-sources h3 span,button,label,h4,blockquote p+p){font-size:1em;line-height:1.6}
-.fw-word-lookup small{display:none}
-.fw-lookup-preview{padding:12px 14px;background:var(--fw-wash);border:1px solid var(--fw-line);border-radius:10px;margin:12px 0}
+/* 查词 · 悬停时词头与释义在最前，查找框让到底部 */
+.fw-word-lookup { display: flex; flex-direction: column; gap: 12px; width: 100%; min-width: 0; color: var(--fw-ink); }
+.fw-word-lookup header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.fw-word-lookup h2 { font-size: 1.35em; line-height: 1.35; }
+.fw-word-lookup header p, .fw-lookup-hint, .fw-lookup-sources h3 span { color: var(--fw-ink2); font-size: max(14px, .9em); }
+.fw-word-lookup form { display: grid; gap: 6px; }
+.fw-word-lookup small { display: none; }
+.fw-lookup-input { display: flex; gap: 8px; }
+.fw-app .fw-lookup-input input { flex: 1; min-width: 0; }
+.fw-lookup-result { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.fw-lookup-title { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; }
+.fw-lookup-title .fw-headword { font-size: calc(var(--fw-text) * 1.6); }
+.fw-app .fw-lookup-definition .fw-lookup-title > button:last-child { margin-left: auto; font-size: max(14px, .9em); }
+.fw-phonetic { color: var(--fw-ink2); font-family: "Segoe UI", "Lucida Sans Unicode", system-ui, sans-serif; }
+.fw-lookup-meaning { margin-top: 4px !important; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.fw-lookup-preview, .fw-lookup-definition { padding: 12px 16px 14px; border: 1px solid var(--fw-line); border-radius: var(--fw-r2); background: var(--fw-wash); }
+.fw-lookup-preview > .fw-lookup-hint { margin-top: 4px; }
+.fw-lookup-definition h4 { margin: 14px 0 6px; font-size: max(14px, .9em); font-weight: 600; }
+.fw-word-lookup blockquote { padding: 8px 12px; border-radius: var(--fw-r1); background: var(--fw-paper); border: 1px solid var(--fw-line); }
+.fw-word-lookup blockquote + blockquote { margin-top: 4px; }
+.fw-word-lookup blockquote > p:last-child { color: var(--fw-ink2); }
+.fw-lookup-sources h3 { font-size: 1em; line-height: 1.5; }
+.fw-lookup-sources h3 span { margin-left: 4px; font-weight: 400; }
+.fw-lookup-sources article { padding: 8px 12px; margin-top: 4px; border: 1px solid var(--fw-line); border-radius: var(--fw-r1); background: var(--fw-wash); }
+.fw-lookup-sources article p + p { color: var(--fw-ink2); }
+.fw-app .fw-lookup-sources button { display: block; max-width: 100%; margin: 2px 0 0 -8px; padding: 3px 8px 4px; color: var(--fw-accent-text); font-size: max(14px, .9em); text-align: left; overflow-wrap: anywhere; white-space: normal; }
+.fw-lookup-alert { padding: 9px 14px; border: 1px solid var(--fw-line); border-radius: var(--fw-r1); background: var(--fw-red-soft); overflow-wrap: anywhere; }
+.book-content > .fw-word-lookup { max-width: 800px; margin: 0 auto; }
+
+/* 悬停查词气泡 */
+.fw-hover-lookup { position: fixed; z-index: 2147483647; overflow: auto; overscroll-behavior: contain; padding: 10px 16px 14px; border: 1px solid var(--fw-line2); border-radius: var(--fw-r2); background: var(--fw-paper); color: var(--fw-ink); box-shadow: var(--fw-shadow); scrollbar-width: thin; scrollbar-color: var(--fw-strong) transparent; }
+.fw-word-lookup-hover { position: relative; min-height: 100%; gap: 10px; }
+.fw-word-lookup-hover > header { position: absolute; z-index: 1; top: -2px; right: -8px; }
+.fw-word-lookup-hover > header > div { display: none; }
+.fw-app .fw-word-lookup-hover > header > button { width: 34px; height: 34px; padding: 0; }
+.fw-word-lookup-hover .fw-lookup-result { order: 1; }
+.fw-word-lookup-hover .fw-lookup-preview { padding: 0; border: 0; background: transparent; }
+.fw-word-lookup-hover .fw-lookup-result > :first-child { padding-right: 30px; }
+.fw-word-lookup-hover .fw-lookup-sources { padding-top: 8px; border-top: 1px solid var(--fw-line); }
+.fw-word-lookup-hover > form { order: 2; margin-top: auto; }
+.fw-word-lookup-hover > form label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.fw-word-lookup-hover > [role="status"] { order: 3; }

@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { Wordbook } from '../../entrypoints/wordbook/Wordbook';
+import { followTitleBar } from './appearance';
 import '../../src/ui/floating.css';
 import '../../entrypoints/wordbook/style.css';
 
@@ -7,6 +8,7 @@ import '../../entrypoints/wordbook/style.css';
 export function DesktopWordbook() {
   useEffect(() => {
     if (!document.documentElement.dataset.bookTheme) document.documentElement.dataset.bookTheme = 'dark';
+    return followTitleBar(() => document.querySelector('.book'));
   }, []);
   return <Wordbook />;
 }

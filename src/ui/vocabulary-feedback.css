@@ -1,7 +1,8 @@
-.fw-vocabulary-feedback { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:9px; font-size:1em; color:var(--fw-muted); }
-.fw-vocabulary-feedback button { border:1px solid var(--fw-line); border-radius:6px; background:transparent; color:var(--fw-muted); padding:3px 7px; font:inherit; cursor:pointer; }
-.fw-vocabulary-feedback button[aria-pressed=true] { color:var(--fw-green); background:var(--fw-wash); border-color:var(--fw-green); }
-.fw-context-note a { color:var(--fw-green); text-decoration-color:var(--fw-line); text-underline-offset:3px; }
-.fw-context-note a:hover { text-decoration-color:currentColor; }
-.fw-vocabulary-feedback button:focus-visible { outline:2px solid var(--fw-green); outline-offset:2px; }
-.fw-vocabulary-feedback button:disabled { opacity:.6; cursor:wait; }
+/* 认识与不认识是一组 ToggleButton，选中状态一眼可见 */
+.fw-vocabulary-feedback { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-left: auto; color: var(--fw-ink2); font-size: var(--fw-small); }
+.fw-vocabulary-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.fw-app .fw-vocabulary-feedback button { min-height: 28px; padding: 2px 8px 3px; color: var(--fw-ink2); font-size: var(--fw-small); }
+.fw-app .fw-vocabulary-feedback button[data-value="known"][aria-pressed="true"] { background: var(--fw-ok-soft); color: var(--fw-ok); }
+.fw-app .fw-vocabulary-feedback button[data-value="unknown"][aria-pressed="true"] { background: var(--fw-red-soft); color: var(--fw-red); }
+.fw-app .fw-vocabulary-feedback button:not([data-value]) { color: var(--fw-muted); }
+.fw-vocabulary-feedback [role="alert"] { color: var(--fw-red); }

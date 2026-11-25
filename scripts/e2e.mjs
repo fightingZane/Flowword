@@ -142,7 +142,7 @@ try {
 
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.screenshot({ path: resolve('test-results/floating-dark.png') });
-  assert.equal(await dialog().evaluate((node) => getComputedStyle(node).backgroundColor), 'rgb(25, 41, 35)');
+  assert.equal(await dialog().evaluate((node) => getComputedStyle(node).backgroundColor), 'rgb(43, 43, 43)');
   await page.emulateMedia({ colorScheme: 'light' });
   log('深浅主题跟随系统');
 

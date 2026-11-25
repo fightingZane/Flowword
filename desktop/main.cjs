@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, globalShortcut, screen, desktopCapturer, Tray, Menu, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, globalShortcut, screen, desktopCapturer, Tray, Menu, nativeImage, nativeTheme, systemPreferences } = require('electron');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const root = __dirname;
@@ -12,13 +12,24 @@ const singletons = new Map();
 const pages = new Set(); const pendingRpc = new Map(); const replaySources = new Map(); let service; let rpcSequence = 0;
 const windowIcon = path.join(root, 'dist/icons/256.png');
 const WINDOW_PRESETS = {
-  home: { width: 1040, height: 740, minWidth: 720, minHeight: 560, title: 'FlowWord · 桌面学习', backgroundColor: '#0d1814' },
-  settings: { width: 1020, height: 760, minWidth: 720, minHeight: 580, title: 'FlowWord · 桌面设置', backgroundColor: '#0d1814' },
-  wordbook: { width: 1200, height: 820, minWidth: 780, minHeight: 580, title: 'FlowWord · 单词本与复习', backgroundColor: '#101d19' },
-  pdf: { width: 1120, height: 820, minWidth: 720, minHeight: 560, title: 'FlowWord · 本地 PDF 阅读', backgroundColor: '#101d19' },
+  home: { width: 1080, height: 760, minWidth: 720, minHeight: 560, title: 'FlowWord · 桌面学习' },
+  settings: { width: 1080, height: 780, minWidth: 720, minHeight: 580, title: 'FlowWord · 桌面设置' },
+  wordbook: { width: 1200, height: 820, minWidth: 780, minHeight: 580, title: 'FlowWord · 单词本与复习' },
+  pdf: { width: 1120, height: 820, minWidth: 720, minHeight: 560, title: 'FlowWord · 本地 PDF 阅读' },
   capture: { backgroundColor: '#000000' },
   ball: { width: 68, height: 68 },
 };
+// micaSupported 判断系统是否支持云母窗口材质，无参数，Windows 11 22H2 起可用，其他系统使用纯色背景
+const micaSupported = process.platform === 'win32' && Number(require('node:os').release().split('.')[2]) >= 22621;
+const FRAMED = new Set(['home', 'settings', 'wordbook', 'pdf']);
+// windowChrome 返回与系统应用一致的窗口外观，mode 为界面入口，主面板与设置使用云母，其余按系统明暗取纯色
+function windowChrome(mode) {
+  if (!FRAMED.has(mode)) return {};
+  const dark = nativeTheme.shouldUseDarkColors; const mica = micaSupported && (mode === 'home' || mode === 'settings');
+  return { titleBarStyle: 'hidden', titleBarOverlay: { color: '#00000000', symbolColor: dark ? '#ffffff' : '#1b1b1b', height: 48 }, ...(mica ? { backgroundMaterial: 'mica', backgroundColor: '#00000000' } : { backgroundColor: dark ? '#202020' : '#f3f3f3' }) };
+}
+// appearance 汇总系统外观，无参数，强调色取自 Windows 个性化设置，不包含任何用户资料
+function appearance() { let accent = ''; try { accent = '#' + systemPreferences.getAccentColor().slice(0, 6); } catch {} return { accent: /^#[0-9a-f]{6}$/i.test(accent) ? accent : '#0078d4', dark: nativeTheme.shouldUseDarkColors, mica: micaSupported }; }
 const networkRequests = new Map();
 let trustedDocument;
 let cliBridge;
@@ -62,7 +73,7 @@ function normalizeBrowseUrl(rawValue) {
 function browse(value) {
   const source = typeof value === 'object' ? value : undefined;
   const url = normalizeBrowseUrl(source ? source.url : value);
-  const win = new BrowserWindow({ width: 1280, height: 850, minWidth: 720, minHeight: 540, autoHideMenuBar: true, icon: windowIcon, backgroundColor: '#101d19', webPreferences: { preload: path.join(root, 'content-preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: false } });
+  const win = new BrowserWindow({ width: 1280, height: 850, minWidth: 720, minHeight: 540, autoHideMenuBar: true, icon: windowIcon, backgroundColor: nativeTheme.shouldUseDarkColors ? '#202020' : '#f3f3f3', webPreferences: { preload: path.join(root, 'content-preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: false } });
   pages.add(win);
   const emitSites = () => notify({ sitesChanged: true });
   win.on('closed', () => { pages.delete(win); replaySources.delete(win); emitSites(); });
@@ -100,7 +111,7 @@ function persist() { const snapshot = JSON.stringify(settings); const job = queu
 // createWindow 创建可信本地界面，mode区分入口，options只由主进程提供
 function createWindow(mode, options = {}, extraQuery = {}) {
   const preset = WINDOW_PRESETS[mode] || {};
-  const win = new BrowserWindow({ width: 960, height: 720, autoHideMenuBar: true, icon: windowIcon, backgroundColor: '#0d1814', ...preset, webPreferences: { preload: path.join(root, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true }, ...options });
+  const win = new BrowserWindow({ width: 960, height: 720, autoHideMenuBar: true, icon: windowIcon, backgroundColor: nativeTheme.shouldUseDarkColors ? '#202020' : '#f3f3f3', ...preset, ...windowChrome(mode), webPreferences: { preload: path.join(root, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true }, ...options });
   windows.add(win); win.on('closed', () => { windows.delete(win); if (singletons.get(mode) === win) singletons.delete(mode); });
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) { try { browse(url); } catch {} } return { action: 'deny' }; });
   win.webContents.on('will-navigate', (event) => event.preventDefault());
@@ -186,6 +197,8 @@ ipcMain.handle('flowword', async (event, command, value) => {
     return targetMode === 'home' ? showPanel() : openSingleton(targetMode, review ? { review: '1' } : {});
   }
   if (command === 'close') { win.close(); return; }
+  if (command === 'appearance') return appearance();
+  if (command === 'titlebar') { if (!/^#[0-9a-f]{6}$/i.test(String(value))) throw new Error('标题栏颜色无效'); try { win.setTitleBarOverlay({ color: '#00000000', symbolColor: value, height: 48 }); } catch {} return; }
   if (command === 'browse') return browse(value);
   if (command === 'cli:start') {
     if (!cliBridge) {
@@ -294,6 +307,9 @@ else {
   app.whenReady().then(async () => {
     await fs.mkdir(data, { recursive: true });
     try { const input=JSON.parse(await fs.readFile(path.join(data,'settings.json'),'utf8'));if(!input||typeof input!=='object'||Array.isArray(input))throw new Error('配置格式无效');settings=input; } catch (error) { if (error.code !== 'ENOENT') await fs.copyFile(path.join(data, 'settings.json'), path.join(data, 'settings.damaged.json')); }
+    // 系统明暗或强调色变化时同步窗口按钮与界面，不改动用户主题设置
+    const syncAppearance = () => { const value = appearance(); for (const [mode, win] of [['home', panel], ...singletons]) if ((mode === 'home' || mode === 'settings') && win && !win.isDestroyed()) try { win.setTitleBarOverlay({ color: '#00000000', symbolColor: value.dark ? '#ffffff' : '#1b1b1b', height: 48 }); } catch {} notify({ appearance: value }); };
+    nativeTheme.on('updated', syncAppearance); systemPreferences.on?.('accent-color-changed', syncAppearance);
     const work = screen.getPrimaryDisplay().workArea;
     const position = settings.desktopBallPosition;
     const saved = position && Number.isFinite(position.x) && Number.isFinite(position.y) ? {x:Math.round(position.x),y:Math.round(position.y)} : undefined;

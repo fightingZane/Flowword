@@ -1,0 +1,102 @@
+/* WinUI 3 控件层 · 字阶、圆角、控件状态、焦点框与动效对照 Windows 11 系统应用
+ * 字阶 Caption / Body / Body Strong / Subtitle / Title 随用户字号等比放大
+ * 控件圆角 4px，浮层与卡片圆角 8px，动效使用 83 / 167 / 250ms 与系统减速曲线 */
+.fw-app {
+  --fw-zh: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+  --fw-display: "Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+  --fw-text: max(16px, var(--fw-font, 16px));
+  --fw-small: max(14px, calc(var(--fw-font, 16px) * .875));
+  --fw-r1: 4px; --fw-r2: 8px;
+    box-sizing: border-box;
+  font: 400 var(--fw-text)/1.5 var(--fw-zh);
+  color: var(--fw-ink);
+  text-align: left; text-indent: 0; text-transform: none; letter-spacing: normal; word-spacing: normal;
+  font-variant-numeric: normal; -webkit-font-smoothing: auto; text-rendering: auto;
+}
+.fw-app *, .fw-app *::before, .fw-app *::after { box-sizing: border-box; }
+.fw-app :where(h1, h2, h3, h4, p, dl, dd, figure, blockquote) { margin: 0; }
+.fw-app :where(h1, h2, h3) { font-family: var(--fw-display); font-weight: 600; }
+.fw-app [hidden] { display: none !important; }
+.fw-app ::selection { background: var(--fw-green); color: var(--fw-on-green); }
+.fw-app :where(button, select, input, textarea) { font: inherit; color: inherit; letter-spacing: inherit; }
+.fw-app :where(a) { color: var(--fw-accent-text); text-decoration: none; border-radius: var(--fw-r1); }
+.fw-app :where(a:hover) { text-decoration: underline; text-underline-offset: 3px; }
+.fw-app :where(time, output) { font-variant-numeric: tabular-nums; }
+.fw-app ::placeholder { color: var(--fw-ink2); opacity: 1; }
+.fw-icon { display: inline-grid; place-items: center; flex: none; font-style: normal; line-height: 1; }
+.fw-icon[data-glyph]::before { content: attr(data-glyph); font: 400 1em/1 "Segoe Fluent Icons", "Segoe MDL2 Assets"; }
+
+/* 焦点框：外圈 2px 主色、内圈 1px 反色，只在键盘操作时出现 */
+.fw-app :is(button, select, input, textarea, summary, a, label, [tabindex="0"]):focus { outline: 0; }
+.fw-app :is(button, select, summary, a, [role="button"], [tabindex="0"], input:is([type="checkbox"], [type="range"], [type="color"], [type="file"])):focus-visible { outline: 2px solid var(--fw-guide); outline-offset: 1px; box-shadow: 0 0 0 1px var(--fw-paper); }
+
+/* 基础按钮为 Subtle，带边框的用 fw-retry（Standard），主操作用 fw-primary（Accent） */
+.fw-app :where(button) { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; padding: 5px 11px 6px; border: 1px solid transparent; border-radius: var(--fw-r1); background: transparent; line-height: 1.4; cursor: default; user-select: none; transition: background-color 83ms linear, border-color 83ms linear, color 83ms linear; }
+.fw-app :where(button:hover:not(:disabled)) { background: var(--fw-hover); }
+.fw-app :where(button:active:not(:disabled)) { background: var(--fw-press); color: var(--fw-ink2); }
+.fw-app :where(button:disabled) { opacity: .45; }
+.fw-app button.fw-primary { border-color: color-mix(in srgb, var(--fw-green) 92%, #fff); border-bottom-color: color-mix(in srgb, var(--fw-green) 72%, #000); background: var(--fw-green); color: var(--fw-on-green); }
+.fw-app button.fw-primary:hover:not(:disabled) { background: color-mix(in srgb, var(--fw-green) 90%, var(--fw-paper)); }
+.fw-app button.fw-primary:active:not(:disabled) { border-color: transparent; background: color-mix(in srgb, var(--fw-green) 80%, var(--fw-paper)); color: color-mix(in srgb, var(--fw-on-green) 72%, var(--fw-green)); }
+.fw-app button:is(.fw-retry, .fw-standard) { border-color: var(--fw-line2); border-top-color: var(--fw-edge-top); border-bottom-color: var(--fw-edge-bottom); background: var(--fw-well); }
+.fw-app button:is(.fw-retry, .fw-standard):hover:not(:disabled) { background: var(--fw-well-hover); }
+.fw-app button:is(.fw-retry, .fw-standard):active:not(:disabled) { border-color: var(--fw-line2); background: var(--fw-press); color: var(--fw-ink2); }
+.fw-app button.fw-link { padding: 5px 11px 6px; color: var(--fw-accent-text); }
+.fw-app button.fw-icon-button { width: 34px; height: 34px; padding: 0; }
+.fw-app button:is(.fw-primary, .fw-retry, .fw-standard) { min-height: 34px; }
+
+/* TextBox、ComboBox：下边线强调，聚焦变为 2px 强调色 */
+.fw-app :where(select, textarea, input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"])) { min-width: 0; max-width: 100%; min-height: 34px; padding: 5px 11px 6px; border: 1px solid var(--fw-line2); border-radius: var(--fw-r1); background-color: var(--fw-well); color: var(--fw-ink); line-height: 1.4; outline: 0; transition: background-color 83ms linear; }
+.fw-app :where(textarea, input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"])) { border-bottom-color: var(--fw-strong); cursor: text; }
+.fw-app :where(select, textarea, input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"])):where(:hover:not(:disabled, :focus)) { background-color: var(--fw-well-hover); }
+.fw-app :is(textarea, input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"])):focus { border-bottom-color: var(--fw-green); background-color: var(--fw-paper); box-shadow: inset 0 -1px var(--fw-green); }
+.fw-app :where(textarea) { resize: vertical; line-height: 1.5; scrollbar-width: thin; scrollbar-color: var(--fw-strong) transparent; }
+.fw-app :where(select) { appearance: none; padding-right: 34px; border-top-color: var(--fw-edge-top); border-bottom-color: var(--fw-edge-bottom); background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%23808080' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2 4 4 4 4-4'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 11px center; cursor: default; text-overflow: ellipsis; }
+.fw-app option { background: var(--fw-paper); color: var(--fw-ink); }
+
+/* CheckBox、ToggleSwitch、Slider、ColorPicker */
+.fw-app :where(input[type="checkbox"]) { appearance: none; position: relative; display: inline-grid; place-items: center; flex: none; width: 20px; height: 20px; margin: 0; border: 1px solid var(--fw-strong); border-radius: var(--fw-r1); background: var(--fw-wash); cursor: default; transition: background-color 83ms linear, border-color 83ms linear; }
+.fw-app :where(input[type="checkbox"]:hover:not(:disabled)) { background: var(--fw-hover); }
+.fw-app :where(input[type="checkbox"]:checked) { border-color: var(--fw-green); background: var(--fw-green); }
+.fw-app :where(input[type="checkbox"]:checked:hover:not(:disabled)) { background: color-mix(in srgb, var(--fw-green) 90%, var(--fw-paper)); }
+.fw-app :where(input[type="checkbox"])::after { content: ""; width: 11px; height: 6px; border: solid transparent; border-width: 0 0 1.6px 1.6px; transform: translateY(-1.5px) rotate(-45deg); }
+.fw-app :where(input[type="checkbox"]:checked)::after { border-color: var(--fw-on-green); }
+.fw-app :where(input[type="checkbox"]:disabled) { opacity: .45; }
+.fw-app :is(input.fw-switch, .fw-switches input[type="checkbox"], input.scope-toggle) { appearance: none; position: relative; display: block; flex: none; width: 44px; height: 22px; margin: 0; padding: 0; border: 1px solid var(--fw-strong); border-radius: 11px; background: var(--fw-wash); cursor: default; transition: background-color 83ms linear, border-color 83ms linear; }
+.fw-app :is(input.fw-switch, .fw-switches input[type="checkbox"], input.scope-toggle)::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border: 0; border-radius: 7px; background: var(--fw-knob); transform: none; transition: left 167ms var(--fw-ease), width 83ms var(--fw-ease), background-color 83ms linear; }
+.fw-app :is(input.fw-switch, .fw-switches input[type="checkbox"], input.scope-toggle):hover:not(:disabled) { background: var(--fw-hover); }
+.fw-app :is(input.fw-switch, .fw-switches input[type="checkbox"], input.scope-toggle):active:not(:disabled)::after { width: 18px; }
+.fw-app :is(input.fw-switch, .fw-switches input[type="checkbox"], input.scope-toggle):checked { border-color: var(--fw-green); background: var(--fw-green); }
+.fw-app :is(input.fw-switch, .fw-switches input[type="checkbox"], input.scope-toggle):checked:hover:not(:disabled) { background: color-mix(in srgb, var(--fw-green) 90%, var(--fw-paper)); }
+.fw-app :is(input.fw-switch, .fw-switches input[type="checkbox"], input.scope-toggle):checked::after { left: 25px; background: var(--fw-on-green); }
+.fw-app :is(input.fw-switch, .fw-switches input[type="checkbox"], input.scope-toggle):checked:active:not(:disabled)::after { left: 21px; }
+.fw-app :is(input.fw-switch, .fw-switches input[type="checkbox"], input.scope-toggle):disabled { opacity: .45; }
+.fw-app input.fw-slider { --filled: 0; appearance: none; height: 32px; margin: 0; background: transparent; cursor: default; }
+.fw-app input.fw-slider::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--fw-green) calc(var(--filled) * 100%), var(--fw-strong) 0); }
+.fw-app input.fw-slider::-webkit-slider-thumb { appearance: none; width: 20px; height: 20px; margin-top: -8px; border: 1px solid var(--fw-line2); border-radius: 50%; background: radial-gradient(circle, var(--fw-green) 0 5.5px, transparent 6px) var(--fw-well); box-shadow: 0 1px 2px #0000001f; transition: background 167ms var(--fw-ease); }
+.fw-app input.fw-slider:hover::-webkit-slider-thumb { background: radial-gradient(circle, var(--fw-green) 0 6.5px, transparent 7px) var(--fw-well); }
+.fw-app input.fw-slider:active::-webkit-slider-thumb { background: radial-gradient(circle, var(--fw-green) 0 4.5px, transparent 5px) var(--fw-well); }
+.fw-app :where(input[type="color"]) { width: 56px; height: 32px; padding: 3px; border: 1px solid var(--fw-line2); border-bottom-color: var(--fw-edge-bottom); border-radius: var(--fw-r1); background: var(--fw-well); cursor: default; }
+.fw-app input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+.fw-app input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 2px; }
+
+/* Expander：标题行整行可点，右侧箭头随展开翻转 */
+.fw-app :where(details > summary) { display: flex; align-items: center; gap: 6px; width: fit-content; padding: 3px 8px 4px; margin-left: -8px; border-radius: var(--fw-r1); color: var(--fw-ink2); list-style: none; cursor: default; user-select: none; transition: background-color 83ms linear; }
+.fw-app details > summary::-webkit-details-marker { display: none; }
+.fw-app :where(details > summary)::after { content: ""; flex: none; width: 7px; height: 7px; margin: -3px 3px 0 2px; border: solid currentColor; border-width: 0 1.2px 1.2px 0; transform: rotate(45deg); transition: transform 167ms var(--fw-ease); }
+.fw-app :where(details[open] > summary)::after { margin-top: 4px; transform: rotate(225deg); }
+.fw-app :where(details > summary:hover) { background: var(--fw-hover); }
+.fw-app :where(details > summary:active) { background: var(--fw-press); }
+
+.fw-app :where(kbd) { display: inline-grid; place-items: center; min-width: 28px; padding: 1px 8px 2px; border: 1px solid var(--fw-line2); border-bottom-color: var(--fw-edge-bottom); border-radius: var(--fw-r1); background: var(--fw-well); color: var(--fw-ink); font: 400 var(--fw-small)/1.5 var(--fw-zh); font-variant-numeric: tabular-nums; }
+
+/* InfoBar：用于错误、提醒与结果 */
+.fw-infobar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 9px 14px; border: 1px solid var(--fw-line); border-radius: var(--fw-r1); background: var(--fw-wash); color: var(--fw-ink); }
+.fw-infobar[data-severity="error"] { background: var(--fw-red-soft); color: var(--fw-ink); }
+.fw-infobar[data-severity="error"] > .fw-icon { color: var(--fw-red); }
+.fw-infobar[data-severity="caution"] { background: var(--fw-mark-soft); color: var(--fw-mark-ink); }
+.fw-infobar[data-severity="success"] { background: var(--fw-ok-soft); }
+.fw-infobar[data-severity="success"] > .fw-icon { color: var(--fw-ok); }
+.fw-headword { font-family: var(--fw-display); font-weight: 600; letter-spacing: -.01em; line-height: 1.3; overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: reduce) { .fw-app, .fw-app *, .fw-app *::before, .fw-app *::after { transition: none !important; animation: none !important; } .fw-app .fw-spinner { animation: fw-spin 2s linear infinite !important; } }
+@media (forced-colors: active) { .fw-app button, .fw-app input, .fw-app select { border: 1px solid ButtonText; } .fw-app :is([aria-pressed="true"], :checked) { forced-color-adjust: none; background: Highlight; color: HighlightText; } }

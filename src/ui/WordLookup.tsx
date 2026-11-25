@@ -4,6 +4,8 @@ import type { ArchiveCapture } from '../storage/archive';
 import './word-lookup.css';
 import { SpeechButton } from './SpeechButton';
 import { getCuratedMeaning } from '../core/curated-meanings';
+import { Headword } from './Headword';
+import { Icon } from './Icons';
 
 interface LookupResult { translation: string; examples: { sentence: string; translation: string }[] }
 
@@ -51,14 +53,17 @@ export function WordLookup({ onClose, initialText = '', autoSearch = false, comp
     try { const response = await browser.runtime.sendMessage({ type: 'FLOWWORD_REPLAY_SOURCE', source }); if (!response?.ok) throw new Error(response?.error || '来源打开失败'); }
     catch (failure) { setNotice(failure instanceof Error ? failure.message : '来源打开失败'); }
   }
-  return <section className={`fw-word-lookup${compact ? ' fw-word-lookup-compact' : ''}`} aria-label="查单词与词组">
-    <header><div><h2>查词</h2><p>{dictionaryOnly ? "离线词典、发音与收藏原句" : "释义、例句与自己的收藏原句"}</p></div><button type="button" onClick={onClose}>{compact ? '关闭查词' : '返回词本'}</button></header>
-    <form onSubmit={(event) => { event.preventDefault(); if (event.nativeEvent.isTrusted && !busy) void lookup(); }}><label htmlFor="fw-lookup-text">单词或词组</label><div className="fw-lookup-input"><input id="fw-lookup-text" maxLength={120} value={text} placeholder="例如 take for granted" onChange={(event) => setText(event.target.value)} /><button type="submit" disabled={busy || !text.trim()}>{busy ? '查找中…' : '查找'}</button></div><small>{dictionaryOnly ? '离线词典与本地收藏原句，不会自动请求模型' : autoSearch ? '已按当前入口查询，AI例句可能消耗模型额度' : '点击查找后生成例句，可能产生模型费用'}</small></form>
-    {busy && !result && !dictionary && <p role="status">正在查义…</p>}
-    {!result && (dictionary || quickMeaning) && <div className="fw-lookup-preview"><strong>本地参考释义</strong>{dictionary?.phonetic && <p lang="en">/{dictionary.phonetic}/</p>}<p>{dictionary?.translation || quickMeaning}</p><SpeechButton text={query || initialText} /></div>}
-    {error && (dictionary || quickMeaning ? <details><summary>AI 详细解释暂不可用</summary><p role="alert">{error}</p></details> : <p role="alert">{error}</p>)}
-    {result && <article className="fw-lookup-definition"><div className="fw-lookup-title"><h3 lang="en">{query}</h3><SpeechButton text={query} /><button type="button" onClick={() => void copy()}>复制</button></div><p>{result.translation}</p><h4>AI 生成例句</h4>{result.examples.map((example, index) => <blockquote key={index}><p lang="en">{example.sentence}</p><SpeechButton text={example.sentence} /><p>{example.translation}</p></blockquote>)}</article>}
-    {query && <section className="fw-lookup-sources"><h3>收藏中的原句 <span>{total} 条</span></h3>{localError ? <p role="alert">{localError}</p> : matches.length ? <><p className="fw-lookup-hint">来自真实收藏，最多显示 20 条</p>{matches.map((source) => <article key={source.id}><p lang="en">{source.sentence}</p>{source.translation && <p>{source.translation}</p>}<button type="button" onClick={() => void openSource(source)}>{source.title || new URL(source.url).hostname} · {source.source?.kind === 'web' ? '回到原文' : '听原句'}</button></article>)}</> : <p className="fw-lookup-hint">{busy ? '正在搜索收藏原句…' : '收藏中没有包含这个词或词组的原句'}</p>}</section>}
-    {notice && <p role="status">{notice}</p>}
+  const shownWord = query || initialText;
+  return <section className={`fw-word-lookup${compact ? ' fw-word-lookup-compact' : ''}${dictionaryOnly ? ' fw-word-lookup-hover' : ''}`} aria-label="查单词与词组">
+    <header><div><h2>查词</h2><p>{dictionaryOnly ? "离线词典、发音与收藏原句" : "释义、例句与自己的收藏原句"}</p></div><button type="button" aria-label={compact ? '关闭查词' : '返回词本'} onClick={onClose}>{dictionaryOnly ? <Icon name="close" size={18} /> : compact ? '关闭查词' : <><Icon name="back" size={17} />返回词本</>}</button></header>
+    <form onSubmit={(event) => { event.preventDefault(); if (event.nativeEvent.isTrusted && !busy) void lookup(); }}><label htmlFor="fw-lookup-text">单词或词组</label><div className="fw-lookup-input"><input id="fw-lookup-text" lang="en" maxLength={120} value={text} placeholder="例如 take for granted" onChange={(event) => setText(event.target.value)} /><button type="submit" className="fw-primary" aria-label={busy ? '查找中…' : '查找'} disabled={busy || !text.trim()}>{dictionaryOnly ? <Icon name="search" size={17} /> : busy ? '查找中…' : '查找'}</button></div><small>{dictionaryOnly ? '离线词典与本地收藏原句，不会自动请求模型' : autoSearch ? '已按当前入口查询，AI例句可能消耗模型额度' : '点击查找后生成例句，可能产生模型费用'}</small></form>
+    <div className="fw-lookup-result">
+    {busy && !result && !dictionary && <p role="status" className="fw-lookup-hint">正在查义…</p>}
+    {!result && (dictionary || quickMeaning) && <div className="fw-lookup-preview"><div className="fw-lookup-title"><Headword text={shownWord} as="strong" /><SpeechButton text={shownWord} /></div>{dictionary?.phonetic && <p className="fw-phonetic">/{dictionary.phonetic}/</p>}<p className="fw-lookup-meaning">{dictionary?.translation || quickMeaning}</p><p className="fw-lookup-hint">本地参考释义</p></div>}
+    {error && (dictionary || quickMeaning ? <details className="fw-result-details"><summary>AI 详细解释暂不可用</summary><p role="alert">{error}</p></details> : <p role="alert" className="fw-lookup-alert">{error}</p>)}
+    {result && <article className="fw-lookup-definition"><div className="fw-lookup-title"><Headword text={query} /><SpeechButton text={query} /><button type="button" onClick={() => void copy()}><Icon name="copy" size={16} />复制</button></div>{dictionary?.phonetic && <p className="fw-phonetic">/{dictionary.phonetic}/</p>}<p className="fw-lookup-meaning">{result.translation}</p><h4>AI 生成例句</h4>{result.examples.map((example, index) => <blockquote key={index}><p lang="en">{example.sentence}</p><SpeechButton text={example.sentence} /><p>{example.translation}</p></blockquote>)}</article>}
+    {query && <section className="fw-lookup-sources"><h3>收藏中的原句 <span>{total} 条</span></h3>{localError ? <p role="alert" className="fw-lookup-alert">{localError}</p> : matches.length ? <><p className="fw-lookup-hint">来自真实收藏，最多显示 20 条</p>{matches.map((source) => <article key={source.id}><p lang="en">{source.sentence}</p>{source.translation && <p>{source.translation}</p>}<button type="button" onClick={() => void openSource(source)}>{source.title || new URL(source.url).hostname} · {source.source?.kind === 'web' ? '回到原文' : '听原句'}</button></article>)}</> : <p className="fw-lookup-hint">{busy ? '正在搜索收藏原句…' : '收藏中没有包含这个词或词组的原句'}</p>}</section>}
+    </div>
+    {notice && <p role="status" className="fw-lookup-hint">{notice}</p>}
   </section>;
 }

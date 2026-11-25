@@ -15,6 +15,7 @@ export function PastedTranslation({ onClose }: { onClose(): void }) {
     catch (failure) { if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : '翻译失败'); }
     finally { if (!controller.signal.aborted) setBusy(false); }
   }
-  return <section className="fw-pasted-translation"><h2>粘贴翻译</h2><label>英文文本<textarea aria-label="粘贴英文文本" maxLength={1500} rows={6} value={text} onChange={(event) => { active.current?.abort(); setBusy(false); setText(event.target.value); setTranslation(''); }} /></label><p>只在点击翻译后发送输入文本，不附加页面内容</p><button type="button" disabled={busy || !text.trim()} onClick={(event) => { if (event.nativeEvent.isTrusted) void translate(); }}>{busy ? '翻译中…' : '翻译输入文本'}</button><button type="button" onClick={onClose}>返回选区</button>{error && <p role="alert">{error}</p>}{translation && <><p>{translation}</p><SpeechButton text={text} /><SentenceAnalysis text={text} /></>}</section>;
+  return <section className="fw-pasted-translation"><h2>粘贴翻译</h2><label>英文文本<textarea aria-label="粘贴英文文本" lang="en" maxLength={1500} rows={6} value={text} onChange={(event) => { active.current?.abort(); setBusy(false); setText(event.target.value); setTranslation(''); }} /></label><p className="fw-selection-muted">只在点击翻译后发送输入文本，不附加页面内容</p>
+    <div className="fw-selection-result-actions"><button type="button" className="fw-primary" disabled={busy || !text.trim()} onClick={(event) => { if (event.nativeEvent.isTrusted) void translate(); }}>{busy ? '翻译中…' : '翻译输入文本'}</button><button type="button" onClick={onClose}>返回选区</button></div>
+    {error && <p role="alert">{error}</p>}{translation && <><p className="fw-selection-translation">{translation}</p><SpeechButton text={text} /><SentenceAnalysis text={text} /></>}</section>;
 }
-

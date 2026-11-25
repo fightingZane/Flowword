@@ -67,7 +67,7 @@ try {
   assert(cardColors.maximum < 90, JSON.stringify(cardColors)); assert(cardColors.contrast >= 4.5, JSON.stringify(cardColors));
   const inactive = await matched.getByRole('button',{name:'模型服务',exact:true}).evaluate((node)=>getComputedStyle(node).backgroundColor);
   assert(Math.max(...inactive.match(/[\d.]+/g).slice(0,3).map(Number)) < 90, inactive);
-  const accent=await matched.getByRole('button',{name:'显示所有打开的网站',exact:true}).evaluate((node)=>getComputedStyle(node).backgroundColor); assert.equal(accent,'rgb(54, 92, 117)');
+  const accent=await matched.getByRole('button',{name:'网站范围',exact:true}).evaluate((node)=>getComputedStyle(node,'::before').backgroundColor); assert.equal(accent,'rgb(54, 92, 117)');
   report.cases.push({name:'actual parent palette overrides named theme',outside,inside});
   await page.screenshot({path:'test-results/settings-v092-matched.png'});
   await page.getByRole('button',{name:'关闭面板，保持视频暂停'}).click();

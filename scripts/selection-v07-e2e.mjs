@@ -55,7 +55,7 @@ try {
   await page.locator('.fw-selection-primary').evaluate((button) => { button.click(); button.dispatchEvent(new MouseEvent('click', { bubbles: true })); }); await page.waitForTimeout(100); assert.equal((await requests()).length, 0); log('网页脚本合成click或dispatchEvent不能触发模型上传，真实用户点击仍可用');
   await toolbar.getByRole('button', { name: /^(翻译|翻译当前选区)$/, exact: true }).click(); await page.locator('.fw-selection-translation').waitFor(); await page.locator('.fw-selection article').waitFor();
   assert.equal((await requests()).length, 2); assert.ok((await requests()).every((request) => !JSON.stringify(request).includes('reading-fixture')));
-  const dark = await page.locator('.fw-selection').evaluate((node) => getComputedStyle(node).backgroundColor); assert.equal(dark, 'rgb(25, 41, 35)');
+  const dark = await page.locator('.fw-selection').evaluate((node) => getComputedStyle(node).backgroundColor); assert.equal(dark, 'rgb(43, 43, 43)');
   await page.screenshot({ path: 'test-results/selection-v07-translation.png' }); log('显式点击才并行请求整句与语境，默认暗绿且不发送URL或整页');
   await page.getByRole('button', { name: '收藏选区', exact: true }).click(); await page.getByLabel('条目类型').selectOption('phrase'); await page.getByLabel('固定搭配', { exact: true }).check(); await page.getByLabel('自定义标签').fill('网页学习，散热'); await page.getByRole('button', { name: '保存到单词本', exact: true }).click(); await page.getByRole('status').filter({ hasText: '已加入单词本' }).waitFor();
   let entries = (await book()).entries; const saved = entries.find((entry) => entry.text.startsWith('The vapor chamber'));

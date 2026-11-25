@@ -77,6 +77,7 @@ try {
   const ballBox = await ball().boundingBox();
   await page.mouse.move(ballBox.x + 27, ballBox.y + 27);
   await page.mouse.down(); await page.mouse.move(250, 320, { steps: 12 }); await page.mouse.up();
+  await page.waitForTimeout(450);   // 吸边有 333ms 滑动动效，等它结束再核对终点
   assert.equal(Math.round((await ball().boundingBox()).x), 14);
   assert.equal(await pause(), false);
   await page.getByLabel('悬浮球定位').selectOption('free');

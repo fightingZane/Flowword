@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
+import type React from 'react';
 import type { Theme, HoverPanelConfig } from '../core/types';
 import { hoverWordAt, type HoverWord } from '../core/hover-word';
 import { WordLookup } from './WordLookup';
 import { hoverPanelGeometry } from '../core/hover-panel';
+import { ExitMotion } from './motion';
 // HoverLookup 在已授权页面按明确开关采样鼠标停留，enabled为联网授权，blocked避免覆盖框选或设置面板
 // 仅真实鼠标移动可启动消抖，换词离开滚动切页即卸载旧查询，插件内部操作保留当前词
 export function HoverLookup({ enabled, blocked, theme, fontSize, pageUrl, panel }: { enabled: boolean; blocked: boolean; theme: Theme; fontSize: number; pageUrl: string; panel?: HoverPanelConfig }) {
@@ -44,5 +46,5 @@ export function HoverLookup({ enabled, blocked, theme, fontSize, pageUrl, panel 
   }, [enabled, blocked, pageUrl]);
   if (!word || !enabled || blocked) return null;
   const position = hoverPanelGeometry(word.rect, { width: innerWidth, height: innerHeight }, panel);
-  return <section ref={root} className="fw-app fw-hover-lookup" data-theme={theme} aria-label="FlowWord 悬浮查词" role="dialog" style={{ boxSizing: 'border-box', position: 'fixed', zIndex: 2147483647, ...position, overflow: 'auto', background: 'var(--fw-paper)', color: 'var(--fw-ink)', border: '1px solid var(--fw-line)', borderRadius: 14, boxShadow: 'var(--fw-shadow)', padding: 16, fontSize: Math.max(16, fontSize) }}><WordLookup key={word.text} initialText={word.text} autoSearch compact dictionaryOnly onClose={() => { active.current = ''; setWord(null); }} /></section>;
+  return <section ref={root} className="fw-app fw-hover-lookup" data-theme={theme} aria-label="FlowWord 悬浮查词" role="dialog" style={{ ...position, '--fw-font': `${Math.max(16, fontSize)}px` } as React.CSSProperties}><WordLookup key={word.text} initialText={word.text} autoSearch compact dictionaryOnly onClose={() => { active.current = ''; setWord(null); }} /><ExitMotion /></section>;
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { browser } from 'wxt/browser';
 import type { PageStatus, Settings } from '../../src/core/types';
 import { DEFAULT_SETTINGS, readSettings, writeSetting } from '../../src/storage/settings';
@@ -13,6 +13,9 @@ export function Popup() {
   const [error, setError] = useState('');
   const [siteOrigin, setSiteOrigin] = useState('');
   const [due, setDue] = useState<string>('');
+  const [imageKey, setImageKey] = useState('Alt+Shift+I');
+  useLayoutEffect(() => { document.documentElement.dataset.theme = settings.appearance.panelTheme; }, [settings.appearance.panelTheme]);
+  useEffect(() => { void browser.commands.getAll().then((commands) => { const command = commands.find((item) => item.name === 'flowword-image'); if (command) setImageKey(command.shortcut || ''); }).catch(() => {}); }, []);
   useEffect(() => { let active = true; void browser.runtime.sendMessage({ type: 'FLOWWORD_REVIEW_SUMMARY' }).then((response) => { if (active && response?.ok) setDue(response.capped ? '100+' : String(response.count)); }).catch(() => {}); return () => { active = false; }; }, []);
 
   useEffect(() => {
@@ -77,7 +80,7 @@ export function Popup() {
     finally { setSaving(false); }
   }
 
-  // openPanel 打开当前视频悬浮面板，view选择模型或快捷词本，失败保留提示而不创建网页
+  // openPanel 优先在当前页悬浮面板打开，view选择模型或快捷词本，当前页不可用时改开独立页面
   async function openPanel(view: 'provider' | 'book' | 'scope') {
     try {
       const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
@@ -85,7 +88,11 @@ export function Popup() {
       const result = await browser.tabs.sendMessage(tab.id, { type: 'FLOWWORD_PANEL_OPEN', view });
       if (!result?.ok) throw new Error(result?.error || '请先开启FlowWord并刷新页面');
       window.close();
-    } catch { setError('请先在已授权页面开启FlowWord，再打开此面板'); }
+    } catch {
+      // 当前页没有悬浮面板时直接打开独立页面，不要求先授权网站
+      await browser.tabs.create({ url: browser.runtime.getURL(view === 'book' ? '/wordbook.html' : '/settings.html') + (view === 'book' ? '' : `?view=${view === 'scope' ? 'scope' : 'model'}`) });
+      window.close();
+    }
   }
 
   // openScope 优先在当前悬浮框打开总设置，未启用网站时使用扩展来源入口完成授权
@@ -93,20 +100,27 @@ export function Popup() {
     try { const [tab] = await browser.tabs.query({ active: true, currentWindow: true }); if (!tab?.id) throw new Error(); const response = await browser.tabs.sendMessage(tab.id, { type: 'FLOWWORD_PANEL_OPEN', view: 'scope' }); if (!response?.ok) throw new Error(); window.close(); }
     catch { await browser.tabs.create({ url: browser.runtime.getURL('/settings.html') + '?view=scope' }); }
   }
+  const host = siteOrigin ? new URL(siteOrigin).host : page ? 'youtube.com' : '';
   return <main className="popup">
-    <header><div className="logo"><FlowMark size={24} /></div><span className="wordmark">FlowWord</span><span className="version">{browser.runtime.getManifest().version}</span></header>
-    <div className="intro"><span className="eyebrow">A SMALL PAUSE. A LITTLE MORE CLARITY.</span><h1>停一下，<br /><span>看懂这一句</span></h1><p>看视频、读网页，在原处理解英文<br />收藏词句，随时重听和复习</p></div>
-    <section className={`switch-card ${settings.enabled ? 'enabled' : ''}`}>
+    <header><span className="logo"><FlowMark size={23} /></span><span className="wordmark">FlowWord</span><span className="version">{browser.runtime.getManifest().version}</span></header>
+    <section className="switch-card" data-enabled={settings.enabled}>
       <div><strong>英文学习助手</strong><span>{settings.enabled ? '已开启 · 在授权站显示' : '已关闭 · 由你决定何时开启'}</span></div>
       <button type="button" role="switch" aria-checked={settings.enabled} aria-label="FlowWord 学习助手开关" disabled={loading || saving || (!page && !settings.enabled)} onClick={() => void toggle()}><span /></button>
     </section>
-    <p className="page-hint" role="status"><span className={page ? 'connected' : ''} />{hint}</p>
-    {siteOrigin && <button type="button" disabled={saving} onClick={() => void enableSite()}>在此网站启用 · {siteOrigin}</button>}
+    <p className="page-hint" role="status"><span data-connected={Boolean(page)} />{host && <b>{host}</b>}{hint}</p>
+    {siteOrigin && !page && <button type="button" className="fw-primary popup-wide" disabled={saving} onClick={() => void enableSite()}>在此网站启用 · {siteOrigin}</button>}
     {error && <p className="error" role="alert">{error}</p>}
-    {due && <button type="button" onClick={() => void browser.tabs.create({ url: browser.runtime.getURL('/wordbook.html') + '?review=1' })}>今日待复习 {due} · 开始复习</button>}
-    <button type="button" onClick={() => void browser.runtime.sendMessage({ type: 'FLOWWORD_PDF_OPEN' })}>打开本地PDF文字阅读</button>
-    <button type="button" onClick={() => void browser.runtime.sendMessage({ type: 'FLOWWORD_IMAGE_START' }).then((response) => { if (!response?.ok) setError(response?.error || '图片框选启动失败'); else window.close(); })}>框选图片翻译 · Alt+Shift+I</button>
-    <div className="howto"><div><span>01</span><p>选中网页英文，或打开视频的 <b>English 字幕</b></p></div><div><span>02</span><p>点击「翻译」，或点击悬浮球暂停视频</p></div><div><span>03</span><p>收藏值得记住的词句，进入词本复习</p></div></div>
-    <footer><button type="button" onClick={() => void openScope()}>总设置 · 网站使用范围</button><button type="button" onClick={() => void openPanel('book')}>打开单词本<Icon name="arrow" size={14} /></button><button type="button" onClick={() => void openPanel('provider')}>云端模型与快捷键设置<Icon name="arrow" size={14} /></button><button type="button" onClick={() => void resetPosition()}>重置悬浮球位置<Icon name="arrow" size={14} /></button><span>右键悬浮球配置外观</span></footer>
+    {due && <button type="button" className={`popup-wide popup-review${due === '0' ? '' : ' fw-primary'}`} aria-label={`今日待复习 ${due} · 开始复习`} onClick={() => void browser.tabs.create({ url: browser.runtime.getURL('/wordbook.html') + '?review=1' })}><Icon name="review" size={18} /><span>今日待复习</span><strong>{due}</strong></button>}
+    <div className="popup-grid">
+      <button type="button" aria-label="打开单词本" onClick={() => void openPanel('book')}><Icon name="book" size={21} /><span>单词本</span></button>
+      <button type="button" aria-label={`框选图片翻译${imageKey ? ` · ${imageKey}` : ''}`} title={imageKey || '未绑定快捷键'} onClick={() => void browser.runtime.sendMessage({ type: 'FLOWWORD_IMAGE_START' }).then((response) => { if (!response?.ok) setError(response?.error || '图片框选启动失败'); else window.close(); })}><Icon name="crop" size={21} /><span>框选图片</span></button>
+      <button type="button" aria-label="打开本地PDF文字阅读" onClick={() => void browser.runtime.sendMessage({ type: 'FLOWWORD_PDF_OPEN' })}><Icon name="pdf" size={21} /><span>本地 PDF</span></button>
+    </div>
+    <footer>
+      <button type="button" onClick={() => void openScope()}><Icon name="globe" size={18} /><span>总设置 · 网站使用范围</span></button>
+      <button type="button" onClick={() => void openPanel('provider')}><Icon name="settings" size={18} /><span>云端模型与快捷键设置</span></button>
+      <button type="button" onClick={() => void resetPosition()}><Icon name="refresh" size={18} /><span>重置悬浮球位置</span></button>
+    </footer>
+    <details className="howto" open={!settings.enabled}><summary>怎么用</summary><ol><li>选中网页英文，或打开视频的 <b>English 字幕</b></li><li>点击「翻译」，或点击悬浮球暂停视频</li><li>收藏值得记住的词句，进入词本复习</li></ol><p>右键悬浮球配置外观{imageKey && <> · 框选图片 <kbd>{imageKey}</kbd></>}</p></details>
   </main>;
 }

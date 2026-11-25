@@ -1,27 +1,38 @@
-.fw-review { --review-paper: var(--book-card, var(--fw-paper)); --review-ink: var(--book-text, var(--fw-ink)); --review-muted: var(--book-muted, var(--fw-muted)); --review-line: var(--book-border, var(--fw-line)); --review-wash: var(--book-bg, var(--fw-wash)); color: var(--review-ink); font: inherit; }
-.fw-review-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin-bottom: 27px; }
-.fw-review h2 { font-size: 1.3em; font-weight: 500; margin: 0; letter-spacing: -.4px; }
-.fw-review-header p { color: var(--review-muted); font-size:1em; margin: 5px 0 0; }
-.fw-app .fw-review button { border: 1px solid var(--review-line); background: transparent; color: var(--review-ink); border-radius: 9px; padding: 8px 12px; cursor: pointer; font: inherit; font-size:1em; }
-.fw-app .fw-review button:hover { background: var(--review-paper); }
-.fw-app .fw-review button:disabled { cursor: default; opacity: .5; }
-.fw-app .fw-review-header button { border-color: transparent; padding: 5px 0; color: var(--review-muted); white-space: nowrap; }
-.fw-review-progress { display: flex; justify-content: space-between; align-items: center; gap: 10px; color: var(--review-muted); font-size:1em; margin-bottom: 13px; }
-.fw-review-card { display: grid; align-content: center; justify-items: center; min-height: 300px; padding: 37px 28px; border: 1px solid var(--review-line); border-radius: 15px; background: var(--review-paper); text-align: center; }
-.fw-review-kind { color: var(--review-muted); font-size:1em; }
-.fw-review h3 { font-family: inherit; font-size: 2.15em; line-height: 1.35; font-weight: 500; letter-spacing: -.7px; margin: 15px 0 17px; overflow-wrap: anywhere; width: 100%; }
-.fw-review-sentence { font-size: 1em; line-height: 1.7; color: var(--review-muted); margin: 0 0 15px; overflow-wrap: anywhere; }
-.fw-app .fw-review-listen { margin: 0 0 13px; color: var(--review-muted); border-color: transparent; padding: 2px 6px; }
-.fw-app .fw-review-reveal { min-width: min(230px, 100%); margin-top: 8px; background: var(--review-wash); padding: 10px 16px; }
-.fw-review-answer { width: 100%; border-top: 1px solid var(--review-line); padding-top: 20px; margin-top: 7px; line-height: 1.75; overflow-wrap: anywhere; }
-.fw-review-answer strong { font-weight: 500; font-size: 1.1em; }
-.fw-review-answer p { color: var(--review-muted); font-size:1em; margin: 9px 0 0; }
-.fw-review-grades { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 15px 0; }
-.fw-app .fw-review-grades button { padding: 12px 5px; }
-.fw-app .fw-review-grades button:last-child { background: var(--review-paper); }
-.fw-review-note { margin: 13px 0 0; color: var(--review-muted); font-size:1em; line-height: 1.7; }
-.fw-review-error { color: #d79d84; font-size:1em; line-height: 1.65; }
-.fw-review-empty { padding: 48px 10px; text-align: center; color: var(--review-muted); }
-.fw-review-empty h3 { font-size: 1.7em; }
-.fw-review-empty p { margin: 12px 0 22px; font-size:1em; }
-@media (max-width: 680px) { .fw-review-card { padding: 29px 18px; min-height: 270px; } .fw-review h3 { font-size: 1.9em; } .fw-review-grades { gap: 6px; } .fw-review-progress { font-size:1em; } }
+/* 复习 · 一次只看一个词，答案与评分支持键盘 */
+.fw-review { display: flex; flex-direction: column; gap: 12px; color: var(--fw-ink); outline: 0; }
+.fw-review-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
+.fw-review h2 { font-size: 1.35em; line-height: 1.35; }
+.fw-review-header p { color: var(--fw-ink2); font-size: max(14px, .9em); }
+.fw-app .fw-review-header button { white-space: nowrap; }
+.fw-review-progress { display: flex; align-items: center; justify-content: space-between; gap: 14px; color: var(--fw-ink2); font-size: max(14px, .9em); font-variant-numeric: tabular-nums; }
+.fw-review-ticks { display: flex; flex: 0 1 240px; gap: 3px; }
+.fw-review-ticks i { flex: 1; height: 4px; border-radius: 2px; background: var(--fw-line2); transition: background-color 167ms linear; }
+.fw-review-ticks i[data-state="done"] { background: var(--fw-green); }
+.fw-review-ticks i[data-state="current"] { background: color-mix(in srgb, var(--fw-green) 45%, var(--fw-line2)); }
+.fw-review-card { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 320px; padding: 28px 26px; border: 1px solid var(--fw-line); border-radius: var(--fw-r2); background: var(--fw-paper); text-align: center; }
+.fw-bubble .fw-review-card, .fw-selection .fw-review-card { background: var(--fw-wash); }
+.fw-review-kind { color: var(--fw-ink2); font-size: max(14px, .9em); }
+.fw-review .fw-headword { font-size: clamp(1.8em, 5vw, 2.5em); text-align: center; }
+.fw-review .fw-headword.is-long { font-size: 1.4em; line-height: 1.45; }
+.fw-review-sentence { max-width: 50ch; color: var(--fw-ink2); line-height: 1.55; overflow-wrap: anywhere; }
+.fw-app .fw-review-listen { color: var(--fw-accent-text); font-size: max(14px, .9em); }
+.fw-app .fw-review-reveal { min-width: 220px; min-height: 40px; margin-top: 10px; }
+.fw-app .fw-review-reveal kbd { border-color: color-mix(in srgb, var(--fw-on-green) 35%, transparent); background: transparent; color: inherit; }
+.fw-review-answer { width: 100%; margin-top: 8px; padding-top: 16px; border-top: 1px solid var(--fw-line); line-height: 1.6; overflow-wrap: anywhere; }
+.fw-review-answer strong { font: 600 1.25em/1.5 var(--fw-display); }
+.fw-review-answer p { margin-top: 4px; color: var(--fw-ink2); }
+.fw-review-grades { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.fw-app .fw-review-grades button { min-height: 44px; border-color: var(--fw-line2); border-top-color: var(--fw-edge-top); border-bottom-color: var(--fw-edge-bottom); background: var(--fw-well); }
+.fw-app .fw-review-grades button::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--fw-ok); }
+.fw-app .fw-review-grades button[data-grade="forgot"]::before { background: var(--fw-red); }
+.fw-app .fw-review-grades button[data-grade="uncertain"]::before { background: var(--fw-mark); }
+.fw-app .fw-review-grades button:hover:not(:disabled) { background: var(--fw-well-hover); }
+.fw-app .fw-review-grades kbd { min-width: 22px; padding: 0 6px 1px; background: transparent; color: var(--fw-ink2); }
+.fw-review-note { color: var(--fw-ink2); font-size: max(14px, .9em); line-height: 1.6; }
+.fw-review-error { padding: 9px 14px; border: 1px solid var(--fw-line); border-radius: var(--fw-r1); background: var(--fw-red-soft); }
+.fw-review-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 64px 10px; color: var(--fw-ink2); text-align: center; }
+.fw-review-empty > .fw-icon { width: 72px !important; height: 72px !important; border-radius: 50%; background: var(--fw-ok-soft); color: var(--fw-ok); }
+.fw-review-empty h3 { margin-top: 10px; font-size: 1.4em; color: var(--fw-ink); }
+.fw-review-empty button { margin-top: 14px; }
+.book-content > .fw-review { width: 100%; max-width: 760px; margin: 0 auto; }
+@media (max-width: 680px) { .fw-review-card { min-height: 260px; padding: 22px 14px; } .fw-app .fw-review-grades kbd { display: none; } }

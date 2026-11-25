@@ -16,7 +16,10 @@ import { WordLookup } from './WordLookup';
 import { PastedTranslation } from './PastedTranslation';
 import { SentenceAnalysis } from './SentenceAnalysis';
 import { useVocabularyKnowledge, VocabularyFeedback } from './VocabularyFeedback';
-import { personalizeCandidates } from '../core/word-knowledge';
+import { knowledgeKey, personalizeCandidates } from '../core/word-knowledge';
+import { SpeechButton } from './SpeechButton';
+import { FlowMark, Icon } from './Icons';
+import { ExitMotion, pickerOpen, useListMotion } from './motion';
 interface Result { translation?: string; expressions: ContextExpression[]; translating: boolean; explaining: boolean; error?: string; contextError?: string; cached?: boolean }
 // SelectionApp 为已授权页面提供选区工具条，enabled控制采样，fontSize仅影响本浮层，不读取输入框或整页正文
 export function SelectionApp({ enabled, selectionEnabled = true, hoverEnabled = false, hoverPanel, autoTranslate = false, fixedAutoTranslate = false, pageUrl, fontSize = 16, theme = 'auto', requestedPanel }: { enabled: boolean; selectionEnabled?: boolean; hoverEnabled?: boolean; hoverPanel?: HoverPanelConfig; autoTranslate?: boolean; fixedAutoTranslate?: boolean; pageUrl: string; fontSize?: number; theme?: Theme; requestedPanel?: { view: 'provider' | 'book' | 'scope'; revision: number } }) {
@@ -85,7 +88,7 @@ export function SelectionApp({ enabled, selectionEnabled = true, hoverEnabled = 
     // reposition 在滚动和视窗变化后重新读取原Range，event若来自本浮层滚动则忽略
     const reposition = (event: Event) => {
       if (event.composedPath().some((node) => node instanceof Element && node.tagName === 'FLOWWORD-SELECTION-UI')) return;
-      setViewport({ width: innerWidth, height: innerHeight }); const current = pickedRef.current; if (!current) return;
+      setViewport((previous) => previous.width === innerWidth && previous.height === innerHeight ? previous : { width: innerWidth, height: innerHeight }); const current = pickedRef.current; if (!current) return;   // 没有选区时滚动不重渲染
       if (!current.range.startContainer.isConnected) { if (!pinRef.current) close(); return; }
       const rect = current.range.getBoundingClientRect(); if (rect.width > 0 && rect.height > 0) { const next = { ...current, rect: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height } }; pickedRef.current = next; setPicked(next); }
     };
@@ -123,6 +126,9 @@ export function SelectionApp({ enabled, selectionEnabled = true, hoverEnabled = 
   async function save(entry: WordbookEntry) { const version = selectionVersion.current; const response = await browser.runtime.sendMessage({ type: 'FLOWWORD_BOOK_SAVE', entry }); if (!response?.ok) throw new Error(response?.error || '保存失败'); if (version !== selectionVersion.current) return; setSaved((previous) => [...previous, entry.text]); setDraft(null); setNotice('已加入单词本'); }
   // copy 复制用户点击的text，无网络，剪贴板失败时保留浮层便于手动选择
   async function copy(text: string) { const version = selectionVersion.current; try { await navigator.clipboard.writeText(text); if (version === selectionVersion.current) setNotice('已复制'); } catch { if (version === selectionVersion.current) setNotice('复制失败，请手动选择文本'); } }
+  const cards = useRef<HTMLDivElement>(null);
+  const rankedExpressions = personalizeCandidates(result.expressions, knowledge.snapshot);
+  useListMotion(cards, rankedExpressions.map((item) => item.text));
   const hover = <HoverLookup panel={hoverPanel} enabled={enabled && hoverEnabled} blocked={!!picked || !!auxiliary} theme={theme} fontSize={fontSize} pageUrl={pageUrl} />;
   if (!enabled || !picked && !auxiliary) return hover;
   const full = expanded || !!auxiliary;
@@ -136,28 +142,56 @@ export function SelectionApp({ enabled, selectionEnabled = true, hoverEnabled = 
   function persistGeometry(value: SelectionLayout) { geometryRevision.current++; const next = sanitizeSelectionLayout(value); layoutRef.current = next; setLayout(next); void saveSelectionLayout(next).catch(() => setNotice('划词框位置保存失败')); }
   // resetGeometry 恢复默认尺寸与跟随选区的位置，无参数，不清空译文或收藏
   function resetGeometry() { pinRef.current = false; setPinned(false); setDragPosition(null); persistGeometry({ ...DEFAULT_SELECTION_LAYOUT }); setMenuOpen(false); }
-  return <>{hover}<section ref={panelRef} className="fw-app fw-selection" data-theme={theme} data-expanded={full} style={{ position: 'fixed', ...position, ...(full && (layout.height || auxiliary) ? { height: Math.min(layout.height ?? 620, viewport.height - 24) } : {}), fontSize: Math.max(16, fontSize), '--fw-font': `${Math.max(16, fontSize)}px` } as React.CSSProperties} onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); close(); } }} onMouseDown={(event) => { if (!(event.target as Element).closest('input,textarea,select')) event.preventDefault(); }} aria-label={auxiliary === 'provider' ? 'FlowWord 模型设置' : auxiliary === 'book' ? 'FlowWord 快捷单词本' : 'FlowWord 网页划词'} role={full ? 'dialog' : 'toolbar'}>
+  const autoOn = pinned ? fixedAutoTranslate : autoTranslate;
+  const title = auxiliary === 'provider' ? '模型设置' : auxiliary === 'book' ? '单词本' : auxiliary === 'scope' ? '总设置' : auxiliary === 'lookup' ? '查词' : auxiliary === 'paste' ? '粘贴翻译' : '网页划词';
+  // expressionState 汇总表达的掌握程度，text 为表达原文，只决定颜色，不改变排序
+  function expressionState(text: string) {
+    const key = knowledgeKey(text); const feedback = knowledge.snapshot.records.find((record) => record.id === key)?.knowledge;
+    if (feedback === 'unknown') return 'unknown';
+    return feedback === 'known' || knowledge.snapshot.masteredKeys.includes(key) ? 'known' : saved.includes(text) ? 'saved' : 'new';
+  }
+  const open = (view: 'provider' | 'book' | 'scope' | 'paste') => { setAuxiliary(view); setMenuOpen(false); };
+  return <>{hover}<section ref={panelRef} className="fw-app fw-selection" data-theme={theme} data-expanded={full} data-auxiliary={auxiliary ?? undefined} style={{ position: 'fixed', ...position, ...(full && (layout.height || auxiliary) ? { height: Math.min(layout.height ?? 620, viewport.height - 24) } : {}), fontSize: Math.max(16, fontSize), '--fw-font': `${Math.max(16, fontSize)}px` } as React.CSSProperties} onKeyDown={(event) => { if (event.key === 'Escape' && !pickerOpen(event.nativeEvent.composedPath()[0] ?? null)) { event.stopPropagation(); close(); } else if (event.key === 'Escape') event.stopPropagation(); }} onMouseDown={(event) => { if (!(event.target as Element).closest('input,textarea,select')) event.preventDefault(); }} aria-label={auxiliary === 'provider' ? 'FlowWord 模型设置' : auxiliary === 'book' ? 'FlowWord 快捷单词本' : 'FlowWord 网页划词'} role={full ? 'dialog' : 'toolbar'}>
     <header data-draggable={true} onPointerDown={(event) => { if ((event.target as Element).closest('button,input,select,textarea')) return; const box = panelRef.current!.getBoundingClientRect(); drag.current = { x: event.clientX, y: event.clientY, left: box.left, top: box.top }; event.currentTarget.setPointerCapture(event.pointerId); event.preventDefault(); }} onPointerMove={(event) => { if (!drag.current) return; if (Math.abs(event.clientX - drag.current.x) + Math.abs(event.clientY - drag.current.y) < 4 && !drag.current.moved) return; drag.current.moved = true; pinRef.current = true; setPinned(true); setDragPosition({ left: drag.current.left + event.clientX - drag.current.x, top: drag.current.top + event.clientY - drag.current.y }); }} onPointerUp={(event) => { if (drag.current?.moved) { const box = panelRef.current!.getBoundingClientRect(); persistGeometry({ ...layoutRef.current, left: box.left, top: box.top, fixed: true }); } drag.current = null; if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); }} onLostPointerCapture={() => { drag.current = null; }}>
-      <span className="fw-selection-brand">F<span>⌁</span></span>{full && <strong>{auxiliary === 'provider' ? '模型设置' : auxiliary === 'book' ? '单词本' : '网页划词'}</strong>}
+      <span className="fw-selection-brand"><FlowMark size={18} /></span>{full && <strong>{title}</strong>}
       <div className="fw-selection-actions">
         {!full && <><button className="fw-selection-primary" onClick={(event) => { if (event.isTrusted) void translate(); }}>翻译</button><button onClick={() => collect(picked!.text, result.translation ?? '')} aria-label="收藏选区">{saved.includes(picked!.text) ? '已加入' : '收藏'}</button></>}
-        {full && auxiliary && picked && <button onClick={() => { setAuxiliary(null); setExpanded(true); }}>返回翻译</button>}
-        {full && <button aria-label={pinned ? '取消固定划词框' : '固定划词框'} aria-pressed={pinned} onClick={togglePin}>{pinned ? '已固定' : '固定'}</button>}
-        <button aria-label="划词更多操作" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>⋯</button>{full && <button aria-label="关闭划词框" onClick={close}>×</button>}
+        {full && auxiliary && picked && <button onClick={() => { setAuxiliary(null); setExpanded(true); }}><Icon name="back" size={16} />返回翻译</button>}
+        {full && <button aria-label={pinned ? '取消固定划词框' : '固定划词框'} aria-pressed={pinned} title={pinned ? '已固定位置，新选区仍会更新内容' : '固定位置'} onClick={togglePin}><Icon name="pin" size={17} />{pinned ? '已固定' : '固定'}</button>}
+        <button className="fw-icon-button" aria-label="划词更多操作" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}><Icon name="more" size={18} /></button>
+        {full && <button className="fw-icon-button" aria-label="关闭划词框" onClick={close}><Icon name="close" size={18} /></button>}
       </div>
     </header>
-    {menuOpen && <div className="fw-selection-menu" role="menu">{picked && <><button role="menuitem" onClick={() => { void copy(picked.text); setMenuOpen(false); }}>复制选区</button><button role="menuitem" onClick={() => { collect(picked.text, result.translation ?? ''); setMenuOpen(false); }}>收藏选区</button></>}<button role="menuitem" onClick={() => { setAuxiliary('book'); setMenuOpen(false); }}>打开单词本</button><button role="menuitem" onClick={() => { setAuxiliary('scope'); setMenuOpen(false); }}>总设置与划词设置</button><button role="menuitem" onClick={() => { setAuxiliary('provider'); setMenuOpen(false); }}>模型设置</button>{!full && <button role="menuitem" onClick={togglePin}>{pinned ? '取消固定划词框' : '固定划词框'}</button>}<button role="menuitem" onClick={() => { setAuxiliary('paste'); setMenuOpen(false); }}>粘贴翻译</button><button role="menuitem" onClick={resetGeometry}>恢复默认位置与大小</button><button role="menuitem" onClick={close}>关闭划词框</button></div>}
+    <ExitMotion />
+    {menuOpen && <div className="fw-selection-menu" role="menu">
+      {picked && <><button role="menuitem" onClick={() => { void copy(picked.text); setMenuOpen(false); }}><Icon name="copy" size={17} />复制选区</button><button role="menuitem" onClick={() => { collect(picked.text, result.translation ?? ''); setMenuOpen(false); }}><Icon name="bookmark" size={17} />收藏选区</button></>}
+      <button role="menuitem" onClick={() => open('book')}><Icon name="book" size={17} />打开单词本</button>
+      <button role="menuitem" onClick={() => open('paste')}><Icon name="text" size={17} />粘贴翻译</button>
+      <button role="menuitem" onClick={() => open('scope')}><Icon name="settings" size={17} />总设置与划词设置</button>
+      <button role="menuitem" onClick={() => open('provider')}><Icon name="globe" size={17} />模型设置</button>
+      {!full && <button role="menuitem" onClick={togglePin}><Icon name="pin" size={17} />{pinned ? '取消固定划词框' : '固定划词框'}</button>}
+      <button role="menuitem" onClick={resetGeometry}><Icon name="refresh" size={17} />恢复默认位置与大小</button>
+      <button role="menuitem" onClick={close}><Icon name="close" size={17} />关闭划词框</button>
+    </div>}
     {!full && notice && <p className="fw-selection-toast" role="status">{notice}</p>}
-    {auxiliary ? <div className="fw-selection-content">{auxiliary === 'scope' ? <EmbeddedSettings view="scope" /> : auxiliary === 'provider' ? <EmbeddedSettings /> : auxiliary === 'lookup' ? <WordLookup initialText={lookupQuery} autoSearch compact onClose={() => setAuxiliary(null)} /> : auxiliary === 'paste' ? <PastedTranslation onClose={() => setAuxiliary(null)} /> : <QuickWordbook onOpenFull={() => void browser.runtime.sendMessage({ type: 'FLOWWORD_BOOK_OPEN' })} />}</div> : expanded && picked && <div className="fw-selection-content">{draft ? <SaveEntryForm key={draft.text} draft={draft} onSave={save} onCancel={() => setDraft(null)} /> : <>
-      <div className="fw-selection-auto-status"><strong>{(pinned ? fixedAutoTranslate : autoTranslate) ? '自动翻译已开启' : '自动翻译已关闭'}</strong>{!(pinned ? fixedAutoTranslate : autoTranslate) && <><p>{pinned ? '当前固定框只更新原文，点击下方手动翻译，或开启此模式自动翻译' : '选中后先显示原文，点击翻译，或开启普通划词自动翻译'}</p><button type="button" disabled={enablingAuto} onClick={(event) => { if (event.nativeEvent.isTrusted) void enableAutoAndTranslate(); }}>{enablingAuto ? '正在开启…' : pinned ? '开启固定框自动翻译并翻译' : '开启普通划词自动翻译并翻译'}</button></>}</div><p className="fw-selection-original">{picked.text.split(/([A-Za-z]+(?:[-'’][A-Za-z]+)*)/g).map((part, index) => /[A-Za-z]/.test(part) && hasSourceSpan(picked.text, part) ? <button key={index} className="fw-inline-word" aria-label={`查义 ${part}`} title={`查义 ${part}`} onClick={(event) => { if (event.nativeEvent.isTrusted) { setLookupQuery(part); setAuxiliary('lookup'); } }}>{part}</button> : part)}</p>{(notice || result.translating) && <div className="fw-selection-status" role="status">{notice || '正在翻译选区…'}</div>}
+    {auxiliary ? <div className="fw-selection-content">{auxiliary === 'scope' ? <EmbeddedSettings view="scope" /> : auxiliary === 'provider' ? <EmbeddedSettings /> : auxiliary === 'lookup' ? <WordLookup initialText={lookupQuery} autoSearch compact onClose={() => setAuxiliary(null)} /> : auxiliary === 'paste' ? <PastedTranslation onClose={() => setAuxiliary(null)} /> : <QuickWordbook onOpenFull={() => void browser.runtime.sendMessage({ type: 'FLOWWORD_BOOK_OPEN' })} />}</div> : expanded && picked && <><div ref={cards} className="fw-selection-content">{draft ? <SaveEntryForm key={draft.text} draft={draft} onSave={save} onCancel={() => setDraft(null)} /> : <>
+      <p className="fw-selection-original" lang="en">{picked.text.split(/([A-Za-z]+(?:[-'’][A-Za-z]+)*)/g).map((part, index) => /[A-Za-z]/.test(part) && hasSourceSpan(picked.text, part) ? <button key={index} className="fw-inline-word" aria-label={`查义 ${part}`} title={`查义 ${part}`} onClick={(event) => { if (event.nativeEvent.isTrusted) { setLookupQuery(part); setAuxiliary('lookup'); } }}>{part}</button> : part)}</p>
+      {(notice || result.translating) && <div className="fw-selection-status" role="status">{notice || '正在翻译选区…'}</div>}
       {result.translation && <p className="fw-selection-translation">{result.translation}</p>}
-      {result.error && <div role="alert">{result.error}<button onClick={(event) => { if (event.isTrusted) void translate('translate'); }}>重试翻译</button><button onClick={() => setAuxiliary('provider')}>模型设置</button></div>}
+      {result.error && <div role="alert">{result.error}<span><button onClick={(event) => { if (event.isTrusted) void translate('translate'); }}>重试翻译</button><button onClick={() => setAuxiliary('provider')}>模型设置</button></span></div>}
       {result.explaining && <p className="fw-selection-muted">正在补充语境表达…</p>}
-      {personalizeCandidates(result.expressions, knowledge.snapshot).map((item) => <article key={item.text}><div><strong>{item.text}</strong><button onClick={() => collect(item.text, item.meaning, item.partOfSpeech, item.kind)}>{saved.includes(item.text) ? '已加入' : '加入'}</button></div><p>{item.meaning}</p><VocabularyFeedback text={item.text} snapshot={knowledge.snapshot} onChange={knowledge.refresh} /><details><summary>用法说明</summary><p>{item.reason}</p></details></article>)}
+      {rankedExpressions.map((item) => <article key={item.text} data-key={item.text} className="fw-candidate" data-state={expressionState(item.text)}>
+        <div className="fw-candidate-title"><strong lang="en">{item.text}</strong><span className="fw-kind">{item.partOfSpeech}</span><button data-saved={saved.includes(item.text)} onClick={() => collect(item.text, item.meaning, item.partOfSpeech, item.kind)}>{saved.includes(item.text) ? '已加入' : '加入'}</button><SpeechButton text={item.text} /></div>
+        <p>{item.meaning}</p>
+        <div className="fw-candidate-tools"><details className="fw-expression-details"><summary>用法说明</summary><p>{item.reason}</p></details><VocabularyFeedback text={item.text} snapshot={knowledge.snapshot} onChange={knowledge.refresh} /></div>
+      </article>)}
       {result.contextError && <p role="alert">{result.contextError}<button onClick={(event) => { if (event.isTrusted) void translate('context'); }}>重试表达</button></p>}
-      <SentenceAnalysis text={picked.text} /><div className="fw-selection-result-actions"><button disabled={result.translating} onClick={(event) => { if (event.isTrusted) void translate(); }}>翻译当前选区</button><button onClick={() => collect(picked.text, result.translation ?? '')}>{saved.includes(picked.text) ? '已加入单词本' : '收藏选区'}</button>{result.translation && <button onClick={() => void copy(result.translation!)}>复制译文</button>}</div>
-      <details className="fw-selection-notes"><summary>用法说明</summary><p>{(pinned ? fixedAutoTranslate : autoTranslate) ? '当前模式自动翻译已开启，真实键鼠选中后发送选区及短语境' : '仅在点击翻译后发送选区及最多一条短语境'}，收藏保存在本机。{result.cached ? '本次译文已从缓存读取。' : ''}</p></details>
-    </>}</div>}
+      <SentenceAnalysis text={picked.text} />
+      <details className="fw-selection-notes"><summary>发送范围</summary><p>{autoOn ? '当前模式自动翻译已开启，真实键鼠选中后发送选区及短语境' : '仅在点击翻译后发送选区及最多一条短语境'}，收藏保存在本机。{result.cached ? '本次译文已从缓存读取。' : ''}</p></details>
+    </>}</div>{!draft && <footer className="fw-selection-footer">
+      <div className="fw-selection-result-actions"><button className={result.translation ? undefined : 'fw-primary'} disabled={result.translating} onClick={(event) => { if (event.isTrusted) void translate(); }}>翻译当前选区</button><button onClick={() => collect(picked.text, result.translation ?? '')}><Icon name="bookmark" size={16} />{saved.includes(picked.text) ? '已加入单词本' : '收藏选区'}</button>{result.translation && <button onClick={() => void copy(result.translation!)}><Icon name="copy" size={16} />复制译文</button>}</div>
+      <div className="fw-selection-auto-status" data-on={autoOn} title={autoOn ? undefined : pinned ? '当前固定框只更新原文，点击翻译当前选区，或开启此模式自动翻译' : '选中后先显示原文，点击翻译，或开启普通划词自动翻译'}><strong>{autoOn ? '自动翻译已开启' : '自动翻译已关闭'}</strong>{!autoOn && <button type="button" disabled={enablingAuto} aria-label={enablingAuto ? '正在开启…' : pinned ? '开启固定框自动翻译并翻译' : '开启普通划词自动翻译并翻译'} onClick={(event) => { if (event.nativeEvent.isTrusted) void enableAutoAndTranslate(); }}>{enablingAuto ? '正在开启…' : '开启'}</button>}</div>
+    </footer>}</>}
     {full && <button type="button" className="fw-selection-resize" aria-label="调整划词框大小" title="拖动调整大小" onPointerDown={(event) => { const box = panelRef.current!.getBoundingClientRect(); resize.current = { x: event.clientX, y: event.clientY, width: box.width, height: box.height, left: box.left, top: box.top }; pinRef.current = true; setPinned(true); setDragPosition({ left: box.left, top: box.top }); event.currentTarget.setPointerCapture(event.pointerId); event.preventDefault(); }} onPointerMove={(event) => { const start = resize.current; if (!start) return; const next = { ...layoutRef.current, fixed: true, left: start.left, top: start.top, width: Math.min(innerWidth - start.left - 12, Math.max(300, start.width + event.clientX - start.x)), height: Math.min(innerHeight - start.top - 12, Math.max(260, start.height + event.clientY - start.y)) }; layoutRef.current = next; setLayout(next); }} onPointerUp={(event) => { if (resize.current) persistGeometry(layoutRef.current); resize.current = null; if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); }} onPointerCancel={() => { resize.current = null; }} onLostPointerCapture={() => { resize.current = null; }}>◢</button>}
   </section></>;
 }

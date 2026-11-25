@@ -1,0 +1,100 @@
+/* 动效层 · 时长与曲线对照 WinUI
+ * 83ms 颜色与淡入淡出，167ms 小控件，250ms 浮层，333ms 展开；进入用减速曲线，按压反馈即时
+ * 会被测量或拖动的浮层只用淡入与裁切，不改变几何位置 */
+.fw-app { --fw-ease: cubic-bezier(0, 0, 0, 1); --fw-ease-in: cubic-bezier(1, 0, 1, 1); --fw-ease-point: cubic-bezier(.55, .55, 0, 1); interpolate-size: allow-keywords; }
+@keyframes fw-spin { to { transform: rotate(360deg); } }
+@keyframes fw-ring { 0% { stroke-dasharray: 2 100; stroke-dashoffset: 0; } 50% { stroke-dasharray: 48 100; stroke-dashoffset: -12; } 100% { stroke-dasharray: 2 100; stroke-dashoffset: -100; } }
+@keyframes fw-fade { from { opacity: 0; } }
+@keyframes fw-in { from { opacity: 0; transform: translateY(12px); } }
+@keyframes fw-reveal { from { opacity: 0; clip-path: inset(0 0 100% 0); transform: translateY(-8px); } }
+@keyframes fw-flyout { from { opacity: 0; transform: translateY(-8px); } }
+@keyframes fw-flyout-clip { from { opacity: 0; clip-path: inset(-80px -80px 45% -80px round 8px); } 60% { opacity: 1; } to { clip-path: inset(-80px round 8px); } }
+@keyframes fw-card-clip { from { clip-path: inset(-80px -80px 45% -80px round 8px); } to { clip-path: inset(-80px round 8px); } }
+@keyframes fw-flyout-body { from { transform: translateY(-14px); } }
+@keyframes fw-dialog { from { opacity: 0; transform: scale(1.05); } }
+@keyframes fw-slide-next { from { opacity: 0; transform: translateX(40px); } }
+@keyframes fw-pop { 0% { transform: scale(.6); } 60% { transform: scale(1.12); } }
+@keyframes fw-check { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+
+/* 浮层打开：自上而下展开，内容跟随下落 */
+.fw-bubble, .fw-selection, .fw-hover-lookup { animation: fw-flyout-clip 250ms var(--fw-ease); }
+.fw-selection[data-expanded="true"] { animation-name: fw-card-clip; }
+.fw-bubble > .fw-scroll-area, .fw-selection > .fw-selection-content { animation: fw-flyout-body 250ms var(--fw-ease); }
+.fw-selection-menu { overflow: hidden; animation: fw-reveal 250ms var(--fw-ease); }
+.fw-selection-footer, .fw-footer { animation: fw-fade 167ms linear; }
+
+/* AnimatedIcon：按压与悬停时图标的小动作 */
+.fw-icon::before { transition: transform 167ms var(--fw-ease); }
+.fw-icon[data-glyph]::before { display: block; }
+.fw-app button:active:not(:disabled) > .fw-icon::before { transform: scale(.88); }
+.fw-app button:hover:not(:disabled) > .fw-icon[data-icon="settings"]::before { transform: rotate(45deg); transition-duration: 333ms; }
+.fw-app button:active:not(:disabled) > .fw-icon[data-icon="settings"]::before { transform: rotate(90deg) scale(.92); }
+.fw-app button:hover:not(:disabled) > .fw-icon[data-icon="refresh"]::before { transform: rotate(90deg); transition-duration: 333ms; }
+.fw-app button:active:not(:disabled) > .fw-icon[data-icon="refresh"]::before { transform: rotate(270deg); }
+.fw-app button:active:not(:disabled) > .fw-icon[data-icon="replay"]::before { transform: rotate(-40deg); }
+.fw-app button:active:not(:disabled) > .fw-icon[data-icon="loop"]::before { transform: rotate(60deg); }
+.fw-app button:active:not(:disabled) > .fw-icon[data-icon="back"]::before { transform: translateX(-3px); }
+.fw-app button:active:not(:disabled) > .fw-icon:is([data-icon="forward"], [data-icon="arrow"])::before { transform: translateX(3px); }
+.fw-app button:active:not(:disabled) > .fw-icon[data-icon="trash"]::before { transform: rotate(-8deg) scale(.92); }
+.fw-app button:active:not(:disabled) > .fw-icon[data-icon="edit"]::before { transform: rotate(-10deg) scale(.95); }
+.fw-app button:hover:not(:disabled) > .fw-icon[data-icon="speaker"]::before { transform: scale(1.06); }
+.fw-app button[data-saved="true"] { animation: fw-pop 250ms var(--fw-ease); }
+.fw-copy > .fw-icon[data-icon="check"] { animation: fw-pop 250ms var(--fw-ease); }
+
+/* 控件 */
+.fw-app :where(input[type="checkbox"]:checked)::after { animation: fw-check 167ms var(--fw-ease); }
+.fw-app :is(input.fw-switch, .fw-switches input[type="checkbox"], input.scope-toggle)::after { transition: left 250ms var(--fw-ease-point), width 83ms var(--fw-ease), height 83ms var(--fw-ease), top 83ms var(--fw-ease), background-color 83ms linear; }
+.fw-app :is(input.fw-switch, .fw-switches input[type="checkbox"], input.scope-toggle):hover:not(:disabled)::after { top: 2px; width: 16px; height: 16px; border-radius: 8px; }
+.fw-app :is(input.fw-switch, .fw-switches input[type="checkbox"], input.scope-toggle):active:not(:disabled)::after { top: 2px; width: 19px; height: 16px; }
+.fw-app :is(input.fw-switch, .fw-switches input[type="checkbox"], input.scope-toggle):checked:hover:not(:disabled)::after { left: 24px; }
+.fw-app :is(input.fw-switch, .fw-switches input[type="checkbox"], input.scope-toggle):checked:active:not(:disabled)::after { left: 21px; }
+.fw-image-switch::after { transition: left 250ms var(--fw-ease-point); }
+.fw-spinner { flex: none; animation: fw-spin 2s linear infinite; transform-origin: center; }
+.fw-spinner circle { stroke-dasharray: 48 100; animation: fw-ring 2s cubic-bezier(.37, .01, .63, .99) infinite; transform-origin: center; }
+
+/* Expander：箭头翻转，内容展开 333ms、收起 167ms */
+.fw-app :where(details > summary)::after { transition: transform 167ms var(--fw-ease), margin 167ms var(--fw-ease); }
+.fw-app :where(details > summary:active)::after { translate: 0 2px; }
+@supports selector(::details-content) and (interpolate-size: allow-keywords) {
+  .fw-app details::details-content { block-size: 0; opacity: 0; overflow: clip; overflow-clip-margin: 4px; transition: block-size 167ms var(--fw-ease-in), opacity 83ms linear, content-visibility 167ms allow-discrete; }
+  .fw-app details[open]::details-content { block-size: auto; opacity: 1; transition: block-size 333ms var(--fw-ease), opacity 167ms linear; }
+}
+
+/* ComboBox：支持自绘下拉的浏览器使用 WinUI 弹出层，其余保留系统下拉 */
+@supports (appearance: base-select) {
+  .fw-app select, .fw-app select::picker(select) { appearance: base-select; }
+  .fw-app select { display: inline-flex; align-items: center; justify-content: space-between; gap: 10px; padding-right: 11px; background-image: none; }
+  .fw-app select::picker-icon { content: ""; flex: none; width: 7px; height: 7px; margin: -3px 2px 0 4px; border: solid var(--fw-ink2); border-width: 0 1.2px 1.2px 0; transform: rotate(45deg); transition: translate 167ms var(--fw-ease); }
+  .fw-app select:active::picker-icon { translate: 0 2px; }
+  .fw-app select::picker(select) { max-height: 320px; margin-block: 4px; padding: 4px; overflow-y: auto; border: 1px solid var(--fw-line2); border-radius: 8px; background: var(--fw-paper); color: var(--fw-ink); box-shadow: var(--fw-shadow); scrollbar-width: thin; scrollbar-color: var(--fw-strong) transparent; opacity: 0; clip-path: inset(-40px -40px 60% -40px round 8px); transition: opacity 83ms linear, clip-path 167ms var(--fw-ease-in), overlay 167ms allow-discrete, display 167ms allow-discrete; }
+  .fw-app select:open::picker(select) { opacity: 1; clip-path: inset(-40px round 8px); transition: opacity 83ms linear, clip-path 250ms var(--fw-ease), overlay 250ms allow-discrete, display 250ms allow-discrete; }
+  @starting-style { .fw-app select:open::picker(select) { opacity: 0; clip-path: inset(-40px -40px 60% -40px round 8px); } }
+  .fw-app select option { position: relative; display: flex; align-items: center; min-height: 34px; padding: 5px 14px 7px; border-radius: 4px; background: transparent; color: var(--fw-ink); font: 400 15px/1.4 var(--fw-zh); white-space: nowrap; outline: 0; }
+  .fw-app select option:is(:hover, :focus-visible) { background: var(--fw-hover); }
+  .fw-app select option:active { background: var(--fw-press); color: var(--fw-ink2); }
+  .fw-app select option:checked { background: var(--fw-hover); }
+  .fw-app select option::checkmark { display: none; }
+  .fw-app select option::before { content: ""; position: absolute; left: 0; top: 50%; width: 3px; height: 0; border-radius: 2px; background: var(--fw-green); transform: translateY(-50%); transition: height 167ms var(--fw-ease); }
+  .fw-app select option:checked::before { height: 16px; }
+}
+
+/* 学习内容：旁注淡入，释义卡错开进入 */
+.fw-sentence[data-gloss="true"] .fw-mark::after { animation: fw-fade 250ms linear; }
+.fw-mark > span { transition: background-size 167ms var(--fw-ease), background-color 83ms linear, color 83ms linear; }
+.fw-current-translation .fw-translation, .fw-selection-translation { animation: fw-in 250ms var(--fw-ease); }
+.fw-neighbor-translation { animation: fw-reveal 250ms var(--fw-ease); }
+.fw-candidate { transition: border-color 167ms linear, background-color 167ms linear; }
+.fw-candidate::before { transition: background-color 167ms linear; }
+.fw-notice, .fw-inline-error, .fw-infobar, .fw-lookup-alert, .book-notice, .book-error, .fw-selection-content [role="alert"] { animation: fw-in 250ms var(--fw-ease); }
+.fw-sentence-analysis details, .fw-lookup-preview, .fw-lookup-definition { animation: fw-in 250ms var(--fw-ease); }
+.fw-review-card > * { animation: fw-slide-next 300ms var(--fw-ease); }
+.fw-review-card > .fw-review-answer { animation: fw-reveal 300ms var(--fw-ease); }
+.fw-review-grades { animation: fw-in 250ms var(--fw-ease); }
+.fw-review-empty > .fw-icon { animation: fw-pop 333ms var(--fw-ease); }
+.fw-scrollbar-thumb { transition: width 167ms var(--fw-ease) .1s, background-color 167ms linear; }
+
+/* 选中条由脚本滑动，静态项不再各自伸缩 */
+[data-indicator] :is(button)::before, [data-indicator] :is(button)::after { transition: none !important; z-index: 1; }
+@media (prefers-reduced-motion: reduce) { .fw-app details::details-content, .fw-app select::picker(select) { transition: none !important; } }
+/* 横向滑入只在容器内可见，不产生横向滚动条 */
+.fw-body, .fw-selection-content, .dk-page, .dk-pref-body, .fw-review-card, .pdf-body, .pdf-page, .settings-shell > .fw-service, .book-content { overflow-x: clip; }
