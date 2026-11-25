@@ -32,7 +32,7 @@ const lines = [
   [[20, 23], [24, 19], 1.2], [[24, 19], [28, 23], 1.2],
 ];
 await mkdir('public/icons', { recursive: true });
-for (const size of [16, 32, 48, 128]) {
+for (const size of [16, 32, 48, 128, 256]) {
   const pixels = Buffer.alloc((size * 4 + 1) * size);
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {

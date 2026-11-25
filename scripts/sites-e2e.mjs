@@ -83,7 +83,8 @@ try {
   assert.ok(manifest.optional_host_permissions.includes('https://*/*'));
   const commands = await run.worker.evaluate(() => chrome.commands.getAll());
   assert.ok(commands.some((item) => item.name === 'flowword-toggle')); assert.ok(commands.some((item) => item.name === 'flowword-repeat'));
-  log('产物权限按站申请，YouTube 唯一静态注入，浏览器已登记两个快捷键');
+  assert.ok(commands.some((item) => item.name === 'flowword-image'));
+  log('产物权限按站申请，YouTube 唯一静态注入，浏览器已登记三个快捷键');
   await run.context.route(origin + '/**', (route) => routeFixture(route, fixture));
   await run.context.route(deniedOrigin + '/**', (route) => routeFixture(route, fixture));
   await run.context.route('https://www.youtube.com/**', (route) => routeFixture(route, youtubeFixture));
@@ -223,6 +224,7 @@ try {
   await page.bringToFront();   // 模拟用户从配置页回到视频，避免后台标签定时器节流错过短字幕
   await seek(3, true);
   await until(() => run.worker.evaluate(() => globalThis.fixtureCloudRequests.some((item) => item.input.current === 'The current sentence explains an obscure reference.')));
+  await until(() => run.worker.evaluate(() => globalThis.fixtureCloudRequests.some((item) => item.task === 'translate' && item.input.current === 'A following sentence ends here.')));
   const predicted = await run.worker.evaluate(() => globalThis.fixtureCloudRequests.filter((item) => item.task === 'translate'));
   const currentRequest = predicted.find((item) => item.input.current === 'The current sentence explains an obscure reference.');
   assert.deepEqual(currentRequest.input.nearby, ['A previous sentence.', 'A following sentence ends here.']);

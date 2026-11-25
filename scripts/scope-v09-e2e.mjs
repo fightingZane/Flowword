@@ -24,7 +24,7 @@ try {
   await first.locator('flowword-selection-ui').waitFor({ state: 'attached' }); await second.locator('flowword-selection-ui').waitFor({ state: 'attached' });
   const registered = await run.worker.evaluate(() => chrome.scripting.getRegisteredContentScripts()); assert.ok(registered.some((item) => item.id === 'flowword-site-all' && item.matches.includes('https://*/*')));
   log('一次全站开启即注入两个不同普通网站，无需逐站刷新，生产必选权限仍保持原范围');
-  await settings.getByRole('button', { name: '划词翻译', exact: true }).click();
+  await settings.getByRole('button', { name: '文字学习', exact: true }).click();
   await settings.getByLabel('划词字号', { exact: true }).fill('20'); await settings.getByLabel('划词主题', { exact: true }).selectOption('blue');
   await select(first); await first.getByRole('toolbar', { name: 'FlowWord 网页划词' }).waitFor();
   const size = await first.locator('.fw-selection').evaluate((node) => getComputedStyle(node).fontSize); assert.equal(size, '20px');

@@ -24,3 +24,21 @@ Thumbs.db
 
 # 本机CLI桥接凭据与工作目录
 .local/
+
+# OCR运行时由锁定依赖复制，构建时随包交付，不重复提交生成二进制
+public/ocr/
+
+/public/dictionary/
+/vendor/ecdict/*.csv
+
+# 桌面构建产物与便携数据只在本地保留
+/desktop/dist/
+/desktop/release/
+/desktop/FlowWordData/
+/desktop/content-preload.cjs
+
+
+# 宣传视频大体积音视频与渲染帧不提交到源码仓
+/promo-video/*.mp4
+/promo-video/assets/*.wav
+/promo-video/preview/

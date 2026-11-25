@@ -504,6 +504,29 @@ export async function importArchive(value: unknown, allowedEntryIds: Set<string>
   if (value === undefined) return; const entries = (await allCanonicalEntries()).filter((entry) => allowedEntryIds.has(entry.id)); await importBackup({ version: (value as ArchiveSnapshot)?.sources ? 4 : 3, entries, archive: value });
 }
 
+// reviewDueCount 仅统计全局到期学习卡数量，达到limit即停止游标，不读取语境与捕获表
+// 供扩展角标和摘要入口高频刷新使用，不改变复习排序或筛选语义
+export async function reviewDueCount(limit = 100): Promise<{ count: number; capped: boolean }> {
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error('复习范围或数量无效');
+  const db = await canonicalDatabase();
+  return transact(db, ['entries'], 'readonly', (tx) => new Promise((resolve, reject) => {
+    const now = Date.now();
+    let count = 0;
+    const request = tx.objectStore('entries').openCursor();
+    request.onerror = () => reject(new Error('复习统计读取失败'));
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) { resolve({ count, capped: false }); return; }
+      const entry = cursor.value as WordbookEntry;
+      if (entry.status !== 'mastered' && (!entry.review || entry.review.dueAt <= now)) {
+        count++;
+        if (count >= limit) { resolve({ count, capped: true }); return; }
+      }
+      cursor.continue();
+    };
+  }));
+}
+
 // reviewDue 返回query范围内到期学习卡，limit默认二十且最多一百，不向界面发送整库原句
 // 未复习词条视为到期，mastered默认不进入待复习，本地间隔规则不代表记忆概率
 export async function reviewDue(query: { limit?: number; videoId?: string; sourceId?: string; sourceKind?: SourceKind } = {}): Promise<ReviewCard[]> {

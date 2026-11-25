@@ -20,6 +20,43 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
+it('重听保守退出释放暂停归属，保留字幕且继续按钮不再使用旧句柄播放', async () => {
+  const { controller, handle } = setup(); await controller.capture(); const context = controller.getSnapshot().context;
+  expect(controller.getSnapshot().canResume).toBe(true);
+  controller.releaseReplayControl('未能确认句末，已退出重听');
+  expect(controller.getSnapshot()).toMatchObject({ phase: 'READY', canResume: false, notice: '未能确认句末，已退出重听' });
+  expect(controller.getSnapshot().context).toBe(context);
+  await controller.resume(); expect(handle.play).not.toHaveBeenCalled(); expect(controller.getSnapshot().phase).toBe('IDLE'); controller.dispose();
+});
+
+it('重听提示原地保留字幕和播放归属，绑定回调可直接使用且空文本能清理', async () => {
+  const { controller, handle } = setup(); await controller.capture();
+  const before = controller.getSnapshot(); const listener = vi.fn(); const unsubscribe = controller.subscribe(listener); const notify = controller.notify;
+  notify('  重听暂未确认\n字幕结束  ');
+  expect(controller.getSnapshot()).toMatchObject({ phase: before.phase, canResume: before.canResume, error: before.error, notice: '重听暂未确认 字幕结束' });
+  expect(controller.getSnapshot().context).toBe(before.context); expect(listener).toHaveBeenCalledOnce();
+  expect(handle.pause).toHaveBeenCalledOnce(); expect(handle.play).not.toHaveBeenCalled();
+  notify(''); expect(controller.getSnapshot().notice).toBeUndefined(); unsubscribe(); controller.dispose();
+});
+
+it('同一字幕的迟到译文保留重听提示，关闭和重新捕获会清理提示', async () => {
+  const { video, subtitles, snapshot } = setup(); const pending = deferred<SentenceContext>();
+  const controller = new InteractionController(video, subtitles, async () => assembleSentence(snapshot), 2500, async () => pending.promise);
+  const operation = controller.capture(); await vi.waitFor(() => expect(controller.getSnapshot().phase).toBe('READY'));
+  controller.notify('已退出本次重听');
+  pending.resolve({ ...assembleSentence(snapshot), learning: { status: 'ready', candidates: [], translation: '这是一条迟到译文' } }); await operation;
+  expect(controller.getSnapshot().notice).toBe('已退出本次重听'); expect(controller.getSnapshot().context?.learning?.translation).toBe('这是一条迟到译文');
+  controller.close(); expect(controller.getSnapshot().notice).toBeUndefined();
+  controller.notify('旧提示'); await controller.capture(); expect(controller.getSnapshot().notice).toBeUndefined(); controller.dispose();
+});
+
+it('播放跟随切换新字幕时旧重听提示不会附着到下一句', async () => {
+  const { controller, snapshot } = setup(); await controller.follow(snapshot); controller.notify('旧句重听提示');
+  const selected = { ...snapshot.selected, start: 8, end: 10, text: 'A different sentence.' };
+  await controller.follow({ ...snapshot, selected, segments: [selected], targetTime: 9 });
+  expect(controller.getSnapshot().context?.text).toBe('A different sentence.'); expect(controller.getSnapshot().notice).toBeUndefined(); controller.dispose();
+});
+
 it('单独重试表达保留已成功译文，不重新暂停或采样视频', async () => {
   const { video, subtitles, snapshot, handle } = setup();
   const original = { ...assembleSentence(snapshot), learning: { status: 'ready' as const, translation: '已有成功译文', candidates: [], contextStatus: 'error' as const, contextError: '暂时失败' } };

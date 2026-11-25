@@ -50,6 +50,25 @@ try {
   await page.waitForTimeout(300);
   assert.equal(await page.locator('video.html5-main-video').evaluate((video) => video.paused), false);
   report.cases.push({ name: 'DOM重听外部跳转立即取消，不会延迟误暂停', passed: true });
+  // 新页面清除动态字幕监听，恒定测试字幕只验证DOM无法确认句末时的真实播放兜底
+  // 使用实际playbackRate推进媒体时间，不修改currentTime来模拟句末，也不触发外部seek取消
+  await page.reload(); await page.getByRole('button', { name: '暂停视频并捕获字幕' }).waitFor();
+  await page.waitForFunction(() => Number.isFinite(document.querySelector('video').duration));
+  await page.evaluate(async () => { window.testCaption('This caption deliberately stays unchanged'); await document.querySelector('video').play(); });
+  await page.waitForFunction(() => document.querySelector('video').currentTime >= 1.1);
+  await command('toggle-playback'); await page.waitForFunction(() => document.querySelector('flowword-ui')?.shadowRoot?.querySelector('[data-phase=READY]'));
+  const fixedCaptured = await page.locator('video.html5-main-video').evaluate((video) => video.currentTime);
+  await command('repeat-sentence');
+  const replayStart = await page.locator('video.html5-main-video').evaluate((video) => { video.playbackRate = 16; return video.currentTime; });
+  const notice = '未能确认这段字幕的结束位置，已退出重听并继续播放';
+  await page.waitForFunction(({ replayStart, notice }) => {
+    const video = document.querySelector('video'); const root = document.querySelector('flowword-ui')?.shadowRoot;
+    return video.currentTime >= replayStart + 30 && !video.paused && [...(root?.querySelectorAll('[role=status]') ?? [])].some((node) => node.textContent.includes(notice));
+  }, { replayStart, notice });
+  const continued = await page.locator('video.html5-main-video').evaluate((video) => { video.playbackRate = 1; return { time: video.currentTime, paused: video.paused }; });
+  assert.equal(continued.paused, false); assert.ok(continued.time > fixedCaptured + 20);
+  assert.equal(await page.getByText('视频已为你暂停', { exact: true }).count(), 0);   // 异常退出后不能继续显示旧暂停归属
+  report.cases.push({ name: 'DOM恒定字幕真实倍速推进后退出重听并显示提示，不在点击终点或兜底上限误暂停', passed: true, captured: fixedCaptured, replayStart, continued: continued.time });
   assert.deepEqual(report.errors, []);
 } catch (error) { report.errors.push(error.stack || String(error)); console.error(error); process.exitCode = 1; }
 finally { report.passed = !report.errors.length; await mkdir('test-results', { recursive: true }); await writeFile('test-results/dom-replay-report.json', JSON.stringify(report, null, 2)); await run.context.close(); }

@@ -11,14 +11,20 @@ export function normalizeLookupText(value: unknown): string {
 
 // lookupSentenceMatches 检查sentence是否包含完整text词组，词内连字符与撇号不拆开，避免stand误中understand
 export function lookupSentenceMatches(sentence: string, text: string): boolean {
+  return lookupPattern(text).test(sentence.normalize('NFKC'));
+}
+
+// lookupPattern 编译完整词组匹配式，text为已校验的查询词，每次查询复用一次且不启用有状态全局标记
+function lookupPattern(text: string): RegExp {
   const escaped = text.normalize('NFKC').replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
-  return new RegExp(`(?<![\\p{L}\\p{N}’'\\-])${escaped}(?![\\p{L}\\p{N}’'\\-])`, 'iu').test(sentence.normalize('NFKC'));
+  return new RegExp(`(?<![\\p{L}\\p{N}’'\\-])${escaped}(?![\\p{L}\\p{N}’'\\-])`, 'iu');
 }
 
 // searchSavedSentences 扫描完整归档原句，text 是已校验词组，只返回仍有关联收藏的真实语境
 // 最多保留二十句，total统计全部命中，不加载整个词本且不产生网络请求
 export async function searchSavedSentences(text: string): Promise<{ matches: ArchiveCapture[]; total: number }> {
   const db = await canonicalDatabase();
+  const pattern = lookupPattern(text);
   return new Promise((resolve, reject) => {
     const transaction = db.transaction(['captures', 'occurrences'], 'readonly');
     const matches: ArchiveCapture[] = []; let total = 0;
@@ -26,7 +32,7 @@ export async function searchSavedSentences(text: string): Promise<{ matches: Arc
     request.onsuccess = () => {
       const cursor = request.result; if (!cursor) return;
       const capture = cursor.value as ArchiveCapture;
-      if (!lookupSentenceMatches(capture.sentence, text)) { cursor.continue(); return; }
+      if (!pattern.test(capture.sentence.normalize('NFKC'))) { cursor.continue(); return; }
       const count = transaction.objectStore('occurrences').index('captureId').count(capture.id);
       count.onsuccess = () => { if (count.result) { total++; if (matches.length < 20) matches.push(capture); } cursor.continue(); };
     };

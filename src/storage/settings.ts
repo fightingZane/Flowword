@@ -1,5 +1,6 @@
 import { browser } from 'wxt/browser';
 import type { Appearance, BallPosition, Settings } from '../core/types';
+import { DEFAULT_HOVER_PANEL, sanitizeHoverPanel } from '../core/hover-panel';
 
 export const STORAGE = {
   enabled: 'flowword.enabled.v1',
@@ -12,12 +13,12 @@ export const STORAGE = {
 } as const;
 
 export const DEFAULT_APPEARANCE: Appearance = { fontSize: 16, panelTheme: 'dark', ballColor: '#355f47', ballStyle: 'glass', ballPlacement: 'free', ballOpacity: 90, panelWidth: 460, panelHeight: 620 };
-export const DEFAULT_SELECTION = { enabled: true, autoTranslate: false, fontSize: 16, theme: 'dark' as const };
+export const DEFAULT_SELECTION = { enabled: true, autoTranslate: false, fixedAutoTranslate: false, hoverEnabled: false, hoverPanel: DEFAULT_HOVER_PANEL, fontSize: 16, theme: 'dark' as const };
 // sanitizeSelection 校验划词独立设置，旧安装保留手动划词，不因升级自动上传
 export function sanitizeSelection(value: unknown): import('../core/types').SelectionSettings {
   const input = value && typeof value === 'object' ? value as Partial<import('../core/types').SelectionSettings> : {};
   const appearance = sanitizeAppearance({ fontSize: input.fontSize, panelTheme: input.theme });
-  return { enabled: input.enabled !== false, autoTranslate: input.autoTranslate === true, fontSize: appearance.fontSize, theme: appearance.panelTheme };
+  return { enabled: input.enabled !== false, autoTranslate: input.autoTranslate === true, fixedAutoTranslate: input.fixedAutoTranslate === true, hoverEnabled: input.hoverEnabled === true, hoverPanel: sanitizeHoverPanel(input.hoverPanel), fontSize: appearance.fontSize, theme: appearance.panelTheme };
 }
 export const DEFAULT_SETTINGS: Settings = { enabled: false, selection: DEFAULT_SELECTION, position: { x: 1, y: 0.62 }, offset: 0, appearance: DEFAULT_APPEARANCE, onlineTranslation: false };
 

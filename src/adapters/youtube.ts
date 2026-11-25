@@ -1,6 +1,7 @@
 import { SubtitleCache } from '../core/subtitle-cache';
 import { normalizeText } from '../core/sentence';
 import type { SentenceContext, SubtitlePort, SubtitleSegment, SubtitleSnapshot, VideoHandle, VideoPort } from '../core/types';
+import { observedSentenceRange, readTrackSegments, selectEnglishTrack } from './html5-subtitles';
 
 // 平台选择器集中在一个文件中，YouTube 改版时只修改适配器
 export const YOUTUBE = {
@@ -44,33 +45,31 @@ export class YouTubeVideoController implements VideoPort {
   }
 }
 
-function englishTrack(video: HTMLVideoElement): TextTrack | undefined {
-  const english = Array.from(video.textTracks).filter((track) =>
-    ['subtitles', 'captions'].includes(track.kind) && /^en(?:-|$)/i.test(track.language));
-  const showing = english.filter((track) => track.mode === 'showing');
-  const hidden = english.filter((track) => track.mode === 'hidden');
-  return showing.length === 1 ? showing[0] : showing.length === 0 && hidden.length === 1 ? hidden[0] : undefined;
-}
-
+// cueSegments 意为读取YouTube真实英文cue，selected为用户启用轨道，activeOnly限定周期采样
+// 与通用HTML5读取器共用时间及纯文本校验，不把尚未观测的原生结束时刻写入短时缓存
 function cueSegments(selected: TextTrack | undefined, activeOnly = false): SubtitleSegment[] {
-  const segments: SubtitleSegment[] = [];
-  if (!selected) return segments;
-  for (const track of [selected]) {
-    for (const cue of Array.from((activeOnly ? track.activeCues : track.cues) ?? [])) {
-      if (!('text' in cue)) continue;
-      const vtt = cue as VTTCue;
-      const text = normalizeText(typeof vtt.getCueAsHTML === 'function'
-        ? vtt.getCueAsHTML().textContent ?? '' : String(cue.text).replace(/<[^>]*>/g, ''));
-      if (text) segments.push({ text, start: cue.startTime, end: cue.endTime, source: 'text-track', language: 'en' });
-    }
-  }
-  return segments.sort((a, b) => a.start - b.start);
+  return readTrackSegments(selected, 'text-track', activeOnly);
 }
 
 // readVisibleYouTubeCaption 读取当前可见字幕文本，无参数，仅观察真实 DOM，不返回缓存或补造下一句
 export function readVisibleYouTubeCaption(): string {
   const nodes = Array.from(document.querySelectorAll<HTMLElement>(YOUTUBE.captions));
-  return normalizeText(nodes.filter((node) => node.getClientRects().length > 0).map((node) => node.textContent).join(' '));
+  const windows = new Map<Element, string[]>();
+  for (const node of nodes) {
+    if (node.parentElement?.closest('.ytp-caption-segment')) continue;
+    const style = getComputedStyle(node);
+    if (!node.getClientRects().length || style.visibility === 'hidden' || style.display === 'none') continue;
+    const window = node.closest('.caption-window') ?? node.closest('.caption-visual-line') ?? node.parentElement ?? node;
+    const text = windows.get(window) ?? []; text.push(node.textContent ?? ''); windows.set(window, text);
+  }
+  return captionWindowText([...windows.values()].map((parts) => parts.join(' ')));
+}
+
+// captionWindowText 合并可见字幕窗口，windows是按DOM顺序提取的完整窗口文本
+// 仅去掉平台同时渲染的相同窗口，不删除句内真实重复单词，不推测尚未出现的后文
+export function captionWindowText(windows: string[]): string {
+  const unique = new Set(windows.map(normalizeText).filter(Boolean));
+  return [...unique].join(' ');
 }
 
 function readableLatin(text: string): boolean {
@@ -105,7 +104,7 @@ export class YouTubeSubtitleAdapter implements SubtitlePort {
     this.key = key;
     this.video = video;
     const time = video.currentTime;
-    const track = englishTrack(video);
+    const track = selectEnglishTrack(video);
     const source = track ?? 'youtube-dom';
     if (source !== this.source) this.cache.clear();   // 切换或关闭字幕轨道后不沿用旧来源
     this.source = source;
@@ -123,7 +122,7 @@ export class YouTubeSubtitleAdapter implements SubtitlePort {
     if (!video || handle.key !== videoKey()) throw new Error('视频已经切换，请重新捕获');
     const capturedTime = video.currentTime;
     const targetTime = Math.max(0, capturedTime + offset);   // 以实际暂停后的时间命中当前采样，避免微小时间差回退到旧字幕
-    const cues = cueSegments(englishTrack(video));
+    const cues = cueSegments(selectEnglishTrack(video));
     const selected = cues.findLast((segment) => segment.start <= targetTime && segment.end >= targetTime)
       ?? this.cache.select(targetTime);
     if (!selected) {
@@ -138,9 +137,10 @@ export class YouTubeSubtitleAdapter implements SubtitlePort {
     this.sample();   // 立即确认字幕来源，避免轨道刚切换时沿用旧缓存
     const video = this.videos.current();
     if (!video || context.videoKey !== videoKey()) throw new Error('视频已经切换，请重新捕获');
-    const cues = cueSegments(englishTrack(video));
-    const selected = cues.findLast((segment) => segment.end <= context.selected.start + 0.01 && segment.start < context.selected.start - 0.12)
-      ?? this.cache.previous(context.selected.start);
+    const cues = cueSegments(selectEnglishTrack(video));
+    const start = observedSentenceRange(context).start;
+    const selected = cues.findLast((segment) => segment.end <= start + 0.01 && segment.start < start - 0.12)
+      ?? this.cache.previous(start);
     if (!selected) throw new Error('还没有上一条字幕缓存，先播放几秒再试');
     return this.snapshot(selected, context.capturedTime, selected.start, selected.start - context.capturedTime, cues);
   }
@@ -148,7 +148,7 @@ export class YouTubeSubtitleAdapter implements SubtitlePort {
   private snapshot(selected: SubtitleSegment, capturedTime: number, targetTime: number, offset: number, cues: SubtitleSegment[]): SubtitleSnapshot {
     return {
       selected: { ...selected },
-      segments: selected.source === 'text-track' ? cues.filter((cue) => cue.start <= targetTime) : this.cache.all(),
+      segments: selected.source === 'text-track' ? cues : this.cache.all(),
       capturedTime,
       targetTime,
       offset,

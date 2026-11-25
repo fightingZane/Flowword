@@ -1,8 +1,8 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 const state = vi.hoisted(() => ({ stored: {} as Record<string, unknown>, registered: [] as any[], granted: true, inject: vi.fn() }));
-vi.mock('wxt/browser', () => ({ browser: { storage: { local: { get: async () => state.stored, set: async (patch: object) => Object.assign(state.stored, patch) } }, permissions: { contains: async () => state.granted }, tabs: { query: async () => [{ id: 1, url: 'https://example.test/article', title: 'Reading lesson' }], sendMessage: async () => { throw new Error('not injected'); } }, scripting: { getRegisteredContentScripts: async () => state.registered, registerContentScripts: async (items: any[]) => state.registered.push(...items), unregisterContentScripts: async ({ ids }: { ids: string[] }) => { state.registered = state.registered.filter((item) => !ids.includes(item.id)); }, executeScript: state.inject } } }));
+vi.mock('wxt/browser', () => ({ browser: { runtime: { getURL: (path: string) => 'chrome-extension://fixture' + path }, storage: { local: { get: async () => state.stored, set: async (patch: object) => Object.assign(state.stored, patch) } }, permissions: { contains: async () => state.granted }, tabs: { query: async () => [{ id: 1, url: 'https://example.test/article', title: 'Reading lesson' }], sendMessage: async () => { throw new Error('not injected'); } }, scripting: { getRegisteredContentScripts: async () => state.registered, registerContentScripts: async (items: any[]) => state.registered.push(...items), unregisterContentScripts: async ({ ids }: { ids: string[] }) => { state.registered = state.registered.filter((item) => !ids.includes(item.id)); }, executeScript: state.inject } } }));
 import { sanitizeScope, scopeAllows, SCOPE_KEY } from '../src/storage/site-scope';
-import { handleSiteScope } from '../src/services/site-scope';
+import { handleSiteScope, tabFavicon } from '../src/services/site-scope';
 beforeEach(() => { state.stored = {}; state.registered = []; state.granted = true; state.inject.mockClear(); });
 it('旧站点保持兼容，黑名单优先，网站规则忽略网页路径', () => {
   expect(scopeAllows(undefined, 'https://example.test/old')).toBe(true);
@@ -42,4 +42,14 @@ it('停用网站不会暗中打开已关闭的插件总开关', async () => {
   state.stored['flowword.enabled.v1'] = false;
   await handleSiteScope({ type: 'FLOWWORD_SCOPE_SITE', origin: 'https://example.test', enabled: false });
   expect(state.stored['flowword.enabled.v1']).toBe(false);
+});
+
+it('网站图标只使用浏览器缓存端点，不返回第三方图标服务或持久保存标签网址', async () => {
+  const icon = tabFavicon('https://example.test/article?q=lesson');
+  expect(icon).toBeDefined(); const parsed = new URL(icon!); expect(parsed.origin).toBe('null');
+  expect(parsed.protocol).toBe('chrome-extension:'); expect(parsed.hostname).toBe('fixture'); expect(parsed.pathname).toBe('/_favicon/');
+  expect(parsed.searchParams.get('pageUrl')).toBe('https://example.test/article?q=lesson'); expect(parsed.searchParams.get('size')).toBe('32');
+  expect(tabFavicon('javascript:alert(1)')).toBeUndefined(); expect(tabFavicon('file:///secret')).toBeUndefined();
+  const result = await handleSiteScope({ type: 'FLOWWORD_SCOPE_LIST' }) as any; expect(result.sites[0].favicon).toContain('chrome-extension://fixture/_favicon/');
+  expect(JSON.stringify(state.stored)).not.toContain('article');
 });

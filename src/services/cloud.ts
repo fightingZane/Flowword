@@ -1,3 +1,4 @@
+import { measureModelRequest } from './request-metrics';
 import { responsesRequest, responsesOutputText } from './responses-adapter';
 import type { ProviderConfig } from '../storage/provider';
 export interface ContextExpression { text: string; meaning: string; partOfSpeech: string; kind: 'word' | 'phrase'; reason: string }
@@ -27,9 +28,9 @@ export function parseCloudOutput(payload: unknown, sentence: string, task: 'tran
   }
   return { expressions };   // 表达必须来自当前原句，不采用模型虚构的词组
 }
-// requestCloud 请求config指定服务，sentence是当前句，context是最多两句邻文本，task确定输出结构
+// requestCloudUntracked 请求config指定服务，sentence是当前句，context是最多两句邻文本，task确定输出结构
 // fetcher默认真实fetch，可在测试注入模拟；仅后台调用，禁止重定向带走密钥，首次请求可能等待网络
-export async function requestCloud(config: ProviderConfig & { protocol?: 'chat-completions' | 'responses' }, sentence: string, context: string[], task: 'translate' | 'context', fetcher: typeof fetch = fetch, signal?: AbortSignal) {
+async function requestCloudUntracked(config: ProviderConfig & { protocol?: 'chat-completions' | 'responses' }, sentence: string, context: string[], task: 'translate' | 'context', fetcher: typeof fetch = fetch, signal?: AbortSignal) {
   const instruction = task === 'translate'
     ? 'Translate ONLY the current English sentence faithfully into fluent Chinese using nearby sentences solely to resolve context. Preserve clause relationships and negation; do not glue independent clauses word by word or add missing facts. Recognize technology product terminology only when the supplied context supports it: vapor chamber means 均热板 in electronics cooling, not automatically in other domains. Preserve Air/Pro when used as product names, never translate them as 空气/专业; ultra-thin means 超薄 and does not itself imply any Air model. Do not invent a product or its specifications. Return JSON {"translation":"中文"}.'
     : 'Explain up to 5 useful expressions from the CURRENT sentence in Chinese, ordered by uncommon idioms, specialist terminology and natural expressions before common words. Give contextual meanings and part of speech; include the meaning in this sentence and a short usage explanation or contrasting sense when helpful, not only a few-word gloss. In electronics cooling vapor chamber means 均热板; use this only when context supports that domain. Keep Air/Pro product names distinct from adjective ultra-thin. Do not prioritize common discourse words such as actually or useful over specialist expressions; keep each meaning within 100 Chinese characters and reason within 20 Chinese characters; do not invent expressions or give unrelated dictionary senses. Return JSON {"expressions":[{"text":"exact substring of current sentence","meaning":"中文语境含义与简短说明","partOfSpeech":"中文词性","kind":"word or phrase","reason":"推荐理由"}]}.';
@@ -42,4 +43,8 @@ export async function requestCloud(config: ProviderConfig & { protocol?: 'chat-c
   if (!response.ok) throw new Error(`云端服务请求失败（HTTP ${response.status}），请检查本地配置或额度`);
   const payload = await response.json();
   return parseCloudOutput(protocol === 'responses' ? { choices: [{ message: { content: responsesOutputText(payload) } }] } : payload, sentence, task);   // 不向界面返回服务原始错误，避免密钥或账号信息泄露
+}
+// requestCloud 计量config对应服务的实际调用，sentence与context只交给原请求，统计不保存正文
+export async function requestCloud(config: ProviderConfig, sentence: string, context: string[], task: 'translate' | 'context', fetcher: typeof fetch = fetch, signal?: AbortSignal) {
+  return measureModelRequest(config.protocol === 'responses' ? 'cloud-responses' : 'cloud-chat', task, (tracked) => requestCloudUntracked(config, sentence, context, task, tracked, signal), fetcher, signal);
 }

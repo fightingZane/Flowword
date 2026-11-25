@@ -303,4 +303,16 @@ describe('透明本地复习计划', () => {
     expect((await book.gradeReview(saved.id, 'uncertain')).intervalDays).toBe(1);
     await book.batchEntries([saved.id], { status: 'mastered' }); await book.gradeReview(saved.id, 'remember'); expect((await book.allEntries())[0]?.status).toBe('mastered');
   });
+  it('reviewDueCount 仅统计到期未掌握词条并在达到上限时截断', async () => {
+    const a = await book.saveEntry(value('alpha'));
+    const b = await book.saveEntry(value('beta'));
+    const c = await book.saveEntry(value('gamma'));
+    const d = await book.saveEntry(value('delta'));
+    await book.batchEntries([a.id], { status: 'mastered' });
+    await book.gradeReview(b.id, 'remember');
+    expect(await book.reviewDueCount(10)).toEqual({ count: 2, capped: false });
+    expect(await book.reviewDueCount(2)).toEqual({ count: 2, capped: true });
+    expect(await book.reviewDueCount(1)).toEqual({ count: 1, capped: true });
+    expect((await book.reviewDue({ limit: 10 })).map((card) => card.entry.id).sort()).toEqual([c.id, d.id].sort());
+  });
 });

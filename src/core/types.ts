@@ -48,6 +48,7 @@ export interface InteractionState {
   context: SentenceContext | null;
   error: string | null;
   canResume: boolean;
+  notice?: string;
 }
 
 export interface BallPosition {
@@ -58,7 +59,8 @@ export interface BallPosition {
 export interface Point { x: number; y: number }
 export interface Viewport { width: number; height: number }
 
-export interface SelectionSettings { enabled: boolean; autoTranslate: boolean; fontSize: number; theme: Theme }
+export interface HoverPanelConfig { placement: 'top-right' | 'top-left' | 'bottom-right' | 'bottom-left' | 'center' | 'follow' | 'custom'; width: number; height: number; x: number; y: number }
+export interface SelectionSettings { enabled: boolean; autoTranslate: boolean; fixedAutoTranslate: boolean; hoverEnabled: boolean; hoverPanel?: HoverPanelConfig; fontSize: number; theme: Theme }
 export interface Settings {
   selection?: SelectionSettings;
   enabled: boolean;

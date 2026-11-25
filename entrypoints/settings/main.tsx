@@ -1,3 +1,4 @@
+import { RequestMetrics } from '../../src/ui/RequestMetrics';
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { browser } from 'wxt/browser';
@@ -8,8 +9,9 @@ import { requestCodex } from '../../src/services/codex-cli';
 import { checkCliStatus, cloudPreset, matchingEndpoint, parseCliConnection } from './connection-config';
 import { ScopeSettings } from '../../src/ui/ScopeSettings';
 import { SelectionSettings } from '../../src/ui/SelectionSettings';
+import { ImageSettings } from '../../src/ui/ImageSettings';
 import '../../src/ui/floating.css';
-import { parseThemePalette } from '../../src/core/theme-palette';
+import { parseThemePalette, surfacePalette } from '../../src/core/theme-palette';
 import { THEMES } from '../../src/ui/themes';
 import './style.css';
 const embedded = new URLSearchParams(location.search).get('embedded') === '1';
@@ -18,7 +20,7 @@ const requestedTheme = new URLSearchParams(location.search).get('theme');
 document.documentElement.classList.add('fw-app');
 document.documentElement.dataset.theme = embedded && THEMES.some((theme) => theme.value === requestedTheme) ? requestedTheme! : 'dark';
 // 仅同步父框实际颜色，避免深色模式或主题覆盖让内外面板出现两套配色
-if (embedded) { try { const palette = parseThemePalette(JSON.parse(new URLSearchParams(location.search).get('palette') || '{}')); for (const [key, color] of Object.entries(palette)) document.documentElement.style.setProperty('--fw-' + key, color); } catch { /* 无效快照仍使用白名单主题 */ } }
+if (embedded) { try { const palette = surfacePalette(parseThemePalette(JSON.parse(new URLSearchParams(location.search).get('palette') || '{}'))); for (const [key, color] of Object.entries(palette)) document.documentElement.style.setProperty('--fw-' + key, color); } catch { /* 无效快照仍使用白名单主题 */ } }
 // checkAccess 校验当前设置访问，无参数，顶层扩展页可用，嵌入页必须持有后台绑定的会话
 async function checkAccess(): Promise<void> {
   if (window.top === window) return;
@@ -28,7 +30,7 @@ async function checkAccess(): Promise<void> {
 }
 // Settings 是独立扩展配置页，无参数，从扩展数据库读取服务配置
 // 顶层页面或嵌入框都保持chrome-extension来源，不把密钥交给父页面或postMessage
-function Settings() {
+export function Settings() {
   const [config, setConfig] = useState<ProviderConfig>({ ...DEFAULT_PROVIDER, mode: 'cloud' });
   const savedSecret = useRef({ endpoint: '', apiKey: '' });
   const importedCli = useRef({ endpoint: '', token: '' });
@@ -153,18 +155,19 @@ function Settings() {
     catch (error) { setNotice(error instanceof Error ? error.message : 'CLI 试译失败'); }
     finally { setBusy(false); }
   }
+  if (!configReady) return <main><p role="status">正在读取服务配置…</p></main>;   // 读取完成前不接受输入，防止旧配置覆盖用户刚选的协议和地址
   return <main><header>FlowWord · 翻译服务</header><h1>让翻译理解当前语境</h1><p>{embedded ? "密钥保存在本机扩展中，仅向所选服务发送待译文本与必要语境；调用可能收费" : "密钥只保存于本机扩展数据库，仅向你授权的接口发送。视频发送当前字幕与最多两句邻句，网页发送选区与最多一条短语境，不发送来源网址。默认预填 DeepSeek，填写密钥并保存才启用。服务可能收费，请确认接口提供方可信。"}</p>
     <p className="active-service" aria-live="polite">{activeService}</p><label>服务<select disabled={busy || !configReady} aria-label="服务" value={config.mode} onChange={(event) => chooseMode(event.target.value as ProviderConfig['mode'])}><option value="off">关闭联网</option><option value="cloud">云端模型 · Chat Completions / Responses</option><option value="codex-cli">Codex CLI · 本机 ChatGPT 登录</option><option value="mymemory">MyMemory · 整句参考翻译，无语境词义</option></select></label>
     {config.mode === 'cloud' && <><div className="provider-presets"><span>接口预设</span><button type="button" disabled={busy} onClick={() => usePreset('deepseek')}>填入 DeepSeek 预设</button><button type="button" disabled={busy} onClick={() => usePreset('openai')}>填入 OpenAI 预设</button></div><label>接口协议<select aria-label="接口协议" value={config.protocol || 'chat-completions'} onChange={(event) => chooseProtocol(event.target.value as ProviderConfig['protocol'])}><option value="chat-completions">Chat Completions</option><option value="responses">Responses</option></select></label><label>HTTPS 接口完整地址<input aria-label="HTTPS 接口完整地址" value={config.endpoint} onChange={(event) => update({ endpoint: event.target.value })}/></label><label>模型名称<input aria-label="模型名称" value={config.model} onChange={(event) => update({ model: event.target.value })} placeholder="提供方支持的模型名称"/></label><label>API Key<input aria-label="API Key" type="password" autoComplete="off" placeholder={hasSavedKey && matchingEndpoint(config.endpoint, savedSecret.current.endpoint) ? "已配置 · 留空保留，输入则替换" : "请输入 API Key"} value={config.apiKey} onChange={(event) => update({ apiKey: event.target.value })}/></label><label className="check"><input type="checkbox" checked={config.prefetch} onChange={(event) => update({ prefetch: event.target.checked })}/>允许播放中预译已出现的当前字幕及已加载邻句，每次最多两句，每标签页会话最多二十句，可能增加费用</label><label className="check"><input type="checkbox" aria-label="提前准备词组释义" disabled={!config.prefetch} checked={config.prefetchExpressions === true} onChange={(event) => update({ prefetchExpressions: event.target.checked })}/>提前准备词组释义：每个新句最多额外一次模型调用，已准备时点开可同时看到整句和词组</label><p>先开启播放预译，再按需开启词组预解析；默认沿用旧版只预译整句。首次新字幕或未完成的请求仍可能等待</p></>}
     {config.mode === 'codex-cli' && <section className="cli-connection" aria-label="Codex CLI 连接配置"><h2>连接本机 Codex</h2><ol><li>先在本机使用 ChatGPT 账户登录 Codex CLI</li><li>在项目目录运行 <code>npm run bridge</code></li><li>导入桥接生成的 <code>.local</code> 目录中的连接文件</li></ol><p>CLI 可能需要明显等待，不适合即时低延迟翻译；此模式始终关闭自动预译</p><div className="cli-import-row"><button type="button" disabled={busy} onClick={() => connectionFile.current?.click()}>导入 CLI 连接文件</button><span>{connectionImported ? '连接文件已导入，尚需保存' : hasSavedKey && matchingEndpoint(config.endpoint, savedSecret.current.endpoint) ? '已保存本机连接，令牌不回显' : '尚未导入连接文件'}</span></div><input ref={connectionFile} aria-label="导入 CLI 连接文件" type="file" accept=".json,application/json" hidden onChange={(event) => void importConnection(event.target.files?.[0])} /><label>固定本机地址<input aria-label="固定本机地址" value={CODEX_BRIDGE_ENDPOINT} readOnly /></label><label>CLI 模型名称（可留空）<input aria-label="CLI 模型名称" value={config.model} onChange={(event) => update({ model: event.target.value })} placeholder="留空跟随 CLI 默认模型" /></label><p className="cli-test-note">保存只配对，不调用模型；「测试连接」只检查本机状态，「试译一句」会实际调用 CLI 并使用账户额度</p></section>}
     {config.mode === 'mymemory' && <p>MyMemory 匿名额度有限，可能保存文本并交给第三方机译处理。不会自动降级到此服务，也不逐词查询。</p>}
-    <section><h2>键盘快捷键</h2>{shortcuts.filter((item) => item.name?.startsWith('flowword-')).map((item) => <p key={item.name}>{item.name === 'flowword-toggle' ? '暂停 / 恢复' : '重听当前句'}：{item.shortcut || '未绑定或组合键冲突，请在浏览器中设置'}</p>)}</section>
-    <div className="buttons"><button onClick={() => void save()} disabled={busy || !configReady}>授权接口并保存</button><button disabled={busy || !configReady} onClick={() => void testConnection()}>测试连接</button>{config.mode === 'codex-cli' && <button disabled={busy || !configReady} onClick={() => void testCliTranslation()}>试译一句（调用CLI）</button>}<button disabled={busy} onClick={() => void clearSecret()}>清除密钥</button><button onClick={() => void clearTranslationCache().then(() => setNotice('本地译文缓存已清除')).catch(() => setNotice('缓存清除失败，请重试'))}>清除译文缓存</button><button onClick={() => void browser.tabs.create({ url: 'chrome://extensions/shortcuts' })}>修改键盘快捷键</button></div><p role="status">{notice}</p></main>;
+    <section><h2>键盘快捷键</h2>{shortcuts.filter((item) => item.name?.startsWith('flowword-')).map((item) => <p key={item.name}>{item.name === 'flowword-toggle' ? '暂停 / 恢复' : item.name === 'flowword-image' ? '框选图片翻译' : '重听当前句'}：{item.shortcut || '未绑定或组合键冲突，请在浏览器中设置'}</p>)}</section>
+    <div className="buttons"><button onClick={() => void save()} disabled={busy || !configReady}>授权接口并保存</button><button disabled={busy || !configReady} onClick={() => void testConnection()}>测试连接</button>{config.mode === 'codex-cli' && <button disabled={busy || !configReady} onClick={() => void testCliTranslation()}>试译一句（调用CLI）</button>}<button disabled={busy} onClick={() => void clearSecret()}>清除密钥</button><button onClick={() => void clearTranslationCache().then(() => setNotice('本地译文缓存已清除')).catch(() => setNotice('缓存清除失败，请重试'))}>清除译文缓存</button><button onClick={() => void browser.tabs.create({ url: 'chrome://extensions/shortcuts' })}>修改键盘快捷键</button></div><p role="status">{notice}</p><RequestMetrics /></main>;
 }
 // SettingsEntry 提供总设置与划词配置入口，模型页仍保留原服务表单，不复制秘密到网页
 function SettingsEntry() {
   const [view, setView] = useState(new URLSearchParams(location.search).get('view') || 'model');
-  return <><nav className="settings-entry-tabs" aria-label="设置分类" data-embedded={embedded}>{(embedded ? [['scope','网站范围'],['model','模型服务']] : [['scope','总设置'],['selection','划词翻译'],['model','模型服务']]).map(([id,label]) => <button key={id} aria-pressed={view === id} onClick={() => setView(id || 'model')}>{label}</button>)}</nav>{view === 'scope' ? <main><ScopeSettings /></main> : view === 'selection' ? <main><SelectionSettings /></main> : <Settings />}</>;
+  return <><nav className="settings-entry-tabs" aria-label="设置分类" data-embedded={embedded}>{(embedded ? [['scope','网站范围'],['model','模型服务']] : [['scope','总设置'],['selection','文字学习'],['image','图片翻译'],['model','模型服务']]).map(([id,label]) => <button key={id} aria-pressed={view === id} onClick={() => setView(id || 'model')}>{label}</button>)}</nav>{view === 'scope' ? <main><ScopeSettings /></main> : view === 'selection' ? <main><SelectionSettings /></main> : view === 'image' ? <main><ImageSettings /></main> : <Settings />}</>;
 }
 // SettingsAccess 先校验嵌入来源再挂载秘密配置，无参数，拒绝时不读取本机模型配置
 function SettingsAccess() {
@@ -177,4 +180,4 @@ function SettingsAccess() {
   }, []);
   return allowed ? <SettingsEntry /> : <main><p role="status">{failure || '正在校验设置入口…'}</p></main>;
 }
-createRoot(document.getElementById('root')!).render(<SettingsAccess/>);
+if (!(window as unknown as { flowwordDesktop?: unknown }).flowwordDesktop) createRoot(document.getElementById('root')!).render(<SettingsAccess/>);

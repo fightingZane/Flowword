@@ -1,6 +1,6 @@
 import { SubtitleCache } from '../core/subtitle-cache';
 import type { SentenceContext, SubtitlePort, SubtitleSnapshot, VideoHandle, VideoPort } from '../core/types';
-import { readTrackSegments, selectEnglishTrack } from './html5-subtitles';
+import { observedSentenceRange, readTrackSegments, selectEnglishTrack } from './html5-subtitles';
 
 // visibleVideo 意为检查视频是否可见，video 是候选 HTML5 视频元素
 // 主视频选择前调用，排除隐藏祖先、视口外元素和微小预览，不改变播放器状态
@@ -115,11 +115,12 @@ export class GenericSubtitleAdapter implements SubtitlePort {
     this.sample();
     const video = this.videos.current();
     if (!video || handle.key !== genericVideoKey(video)) throw new Error('视频已经切换，请重新捕获');
-    const targetTime = Math.max(0, handle.time + offset);
+    const capturedTime = video.currentTime;
+    const targetTime = Math.max(0, capturedTime + offset);
     const segments = readTrackSegments(selectEnglishTrack(video));
     const selected = segments.findLast((item) => item.start <= targetTime && item.end >= targetTime) ?? this.cache.select(targetTime);
     if (!selected) throw new Error('这个网站没有可读取的英文字幕轨道，请启用 English 字幕；页面自绘字幕需专用网站适配');
-    return { selected: { ...selected }, segments, capturedTime: handle.time, targetTime, offset, videoKey: handle.key,
+    return { selected: { ...selected }, segments, capturedTime, targetTime, offset, videoKey: handle.key,
       title: document.title, url: location.href, thumbnail: pageVideoThumbnail(video) };
   }
 
@@ -130,8 +131,9 @@ export class GenericSubtitleAdapter implements SubtitlePort {
     const video = this.videos.current();
     if (!video || context.videoKey !== genericVideoKey(video)) throw new Error('视频已经切换，请重新捕获');
     const segments = readTrackSegments(selectEnglishTrack(video));
-    const selected = segments.findLast((item) => item.end <= context.selected.start + 0.01 && item.start < context.selected.start - 0.12)
-      ?? this.cache.previous(context.selected.start);
+    const start = observedSentenceRange(context).start;
+    const selected = segments.findLast((item) => item.end <= start + 0.01 && item.start < start - 0.12)
+      ?? this.cache.previous(start);
     if (!selected) throw new Error('没有可读取的上一条字幕，请先播放几秒');
     return { ...context, selected: { ...selected }, segments, targetTime: selected.start, offset: selected.start - context.capturedTime };
   }

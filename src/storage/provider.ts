@@ -47,13 +47,38 @@ export async function cachedTranslation(key: string): Promise<string | undefined
   return record && record.expires > Date.now() ? record.text : undefined;
 }
 // cacheTranslation 保存key对应的text译文并限制容量，七天过期，不保存密钥或接口认证头
+// 超限时优先清理全部已过期项，再按最早到期时间淘汰，避免按字符串键字典序误删新缓存
 export async function cacheTranslation(key: string, text: string) {
-  await operation('cache', 'readwrite', (store) => store.put({ text, expires: Date.now() + 7 * 86400000 }, key));
   const db = await open();
-  const transaction = db.transaction('cache', 'readwrite');
-  const store = transaction.objectStore('cache');
-  const count = store.count();
-  count.onsuccess = () => { if (count.result > 1000) { const cursor = store.openCursor(); cursor.onsuccess = () => { cursor.result?.delete(); }; } };
+  const now = Date.now();
+  await new Promise<void>((resolve, reject) => {
+    const transaction = db.transaction('cache', 'readwrite');
+    const store = transaction.objectStore('cache');
+    store.put({ text, expires: now + 7 * 86400000 }, key);
+    const count = store.count();
+    count.onsuccess = () => {
+      if (count.result <= 1000) return;
+      const live: { key: IDBValidKey; expires: number }[] = [];
+      const cursor = store.openCursor();
+      cursor.onsuccess = () => {
+        const row = cursor.result;
+        if (!row) {
+          const overflow = live.length - 1000;
+          if (overflow > 0) {
+            live.sort((left, right) => left.expires - right.expires);
+            for (const entry of live.slice(0, overflow)) store.delete(entry.key);
+          }
+          return;
+        }
+        const expires = typeof row.value?.expires === 'number' ? row.value.expires : 0;
+        if (expires <= now) row.delete();
+        else live.push({ key: row.key, expires });
+        row.continue();
+      };
+    };
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = transaction.onabort = () => reject(new Error('本地配置操作失败'));
+  });
 }   // 缓存限制一千条，七天过期，用户可随时清除
 // clearTranslationCache 清除本地译文缓存，无参数，由明确清除按钮调用，不删除词本或密钥
 export async function clearTranslationCache() { await operation('cache', 'readwrite', (store) => store.clear()); }

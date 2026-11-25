@@ -7,7 +7,7 @@
   --fw-green: #355f47;
   --fw-wash: #eef2e9;
   --fw-shadow: 0 18px 68px #0f211f30, 0 3px 12px #0f211f10;
-  font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+  font:18px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
   color: var(--fw-ink);
   text-align: left;
   letter-spacing: normal;
@@ -37,7 +37,7 @@
 .fw-ball:hover, .fw-ball:focus-visible, .fw-ball.is-open { opacity: 1; background: #294c3ae8; }
 .fw-ball.is-dragging { opacity: 1; cursor: grabbing; transition: none; }
 .fw-ball-dot { position: absolute; width: 5px; height: 5px; background: #c5dca0; border-radius: 50%; right: 9px; top: 10px; }
-.fw-tooltip { position: absolute; right: 66px; white-space: nowrap; padding: 7px 12px; border-radius: 8px; font-size: 11px; font-weight: 400; background: #1c3229e8; color: #e7efdf; opacity: 0; pointer-events: none; transition: opacity .15s; }
+.fw-tooltip { position: absolute; right: 66px; white-space: nowrap; padding: 7px 12px; border-radius: 8px; font-size:16px; font-weight: 400; background: #1c3229e8; color: #e7efdf; opacity: 0; pointer-events: none; transition: opacity .15s; }
 .fw-ball:hover .fw-tooltip, .fw-ball:focus-visible .fw-tooltip { opacity: 1; }
 .fw-bubble { position: fixed; z-index: 2147483647; overflow-y: auto; border: 1px solid #ffffff80; border-radius: 20px; background: var(--fw-paper); box-shadow: var(--fw-shadow); }
 .fw-bubble { display: flex; flex-direction: column; overflow: hidden; min-width: 0; }
@@ -67,39 +67,39 @@
 @media (prefers-reduced-motion: reduce) { .fw-learning, .fw-context-expression { animation: none !important; } }
 @keyframes fw-context-in { from { opacity: .4; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 .fw-header { display: flex; justify-content: space-between; align-items: center; padding: 17px 19px 15px; border-bottom: 1px solid var(--fw-line); }
-.fw-brand { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 650; }
+.fw-brand { display: flex; align-items: center; gap: 8px; font-size:16px; font-weight: 650; }
 .fw-mini-mark { display: flex; padding: 4px; border-radius: 7px; color: var(--fw-green); background: var(--fw-wash); }
 .fw-dot-separator { font-weight: 400; color: #bbc4b8; padding: 0 2px; }
-.fw-brand-caption { color: var(--fw-muted); font-size: 11px; font-weight: 400; }
+.fw-brand-caption { color: var(--fw-muted); font-size:16px; font-weight: 400; }
 .fw-icon-button { display: grid; place-items: center; width: 25px; height: 25px; border-radius: 50%; background: transparent; color: var(--fw-muted) !important; }
 .fw-icon-button:hover { background: var(--fw-wash); }
 .fw-body { padding: 22px 23px 18px; }
-.fw-eyebrow { display: flex; align-items: center; gap: 6px; font-size: 10px; color: var(--fw-muted); letter-spacing: .3px; }
+.fw-eyebrow { display: flex; align-items: center; gap: 6px; font-size:16px; color: var(--fw-muted); letter-spacing: .3px; }
 .fw-source-dot { width: 5px; height: 5px; background: #83967a; border-radius: 50%; }
 .fw-time { margin-left: auto; font-variant-numeric: tabular-nums; letter-spacing: 1px; }
 .fw-sentence { font-family: Georgia, "Times New Roman", serif; font-size: 23px; font-weight: 400; line-height: 1.45; margin: 14px 0 17px; overflow-wrap: anywhere; user-select: text; }
-.fw-context-note { font-size: 10px; color: var(--fw-muted); line-height: 1.8; }
+.fw-context-note { font-size:16px; color: var(--fw-muted); line-height: 1.8; }
 .fw-tools { display: flex; align-items: center; gap: 16px; padding: 15px 0 18px; border-bottom: 1px solid var(--fw-line); }
-.fw-tools button { display: flex; align-items: center; gap: 5px; background: transparent; padding: 0; color: var(--fw-green); font-size: 10px; }
+.fw-tools button { display: flex; align-items: center; gap: 5px; background: transparent; padding: 0; color: var(--fw-green); font-size:16px; }
 .fw-tools button:hover { color: var(--fw-ink); }
 .fw-copy { margin-left: auto; padding: 4px !important; }
-.fw-offset { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-top: 17px; color: var(--fw-muted); font-size: 10px; }
-.fw-offset select { border: 1px solid var(--fw-line); border-radius: 7px; padding: 5px 7px; background: var(--fw-paper); color: var(--fw-ink); font-size: 10px; cursor: pointer; }
+.fw-offset { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-top: 17px; color: var(--fw-muted); font-size:16px; }
+.fw-offset select { border: 1px solid var(--fw-line); border-radius: 7px; padding: 5px 7px; background: var(--fw-paper); color: var(--fw-ink); font-size:16px; cursor: pointer; }
 .fw-footer { display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center; padding: 14px 18px; background: var(--fw-wash); }
-.fw-footer > span { display: flex; align-items: center; gap: 5px; color: var(--fw-muted); font-size: 10px; }
-.fw-primary { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 10px 15px; background: var(--fw-green); color: #f4f7ef !important; border-radius: 10px; font-size: 11px !important; font-weight: 500 !important; }
+.fw-footer > span { display: flex; align-items: center; gap: 5px; color: var(--fw-muted); font-size:16px; }
+.fw-primary { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 10px 15px; background: var(--fw-green); color: #f4f7ef !important; border-radius: 10px; font-size:16px !important; font-weight: 500 !important; }
 .fw-primary:hover { filter: brightness(1.12); }
 .fw-loading { min-height: 155px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
 .fw-loading-symbol { color: var(--fw-green); }
-.fw-loading p { font-size: 14px; margin: 14px 0 3px; }
-.fw-loading > span { font-size: 10px; color: var(--fw-muted); }
+.fw-loading p { font-size:16px; margin: 14px 0 3px; }
+.fw-loading > span { font-size:16px; color: var(--fw-muted); }
 .fw-spinner { display: inline-block; width: 21px; height: 21px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: fw-spin .7s linear infinite; }
 .fw-error { padding: 5px 0 10px; }
 .fw-error-symbol { display: inline-block; padding: 8px 12px; font: 25px Georgia, serif; border-radius: 11px; color: #798967; background: var(--fw-wash); }
-.fw-error h2 { font-size: 15px; font-weight: 550; margin: 16px 0 8px; }
-.fw-error p { font-size: 12px; line-height: 1.9; color: var(--fw-muted); margin: 0 0 17px; }
-.fw-retry { display: flex; gap: 8px; align-items: center; padding: 0; background: transparent; color: var(--fw-green) !important; font-size: 11px !important; }
-.fw-inline-error p, .fw-notice { font-size: 11px; color: var(--fw-muted); margin: 11px 0 0; }
+.fw-error h2 { font-size:16px; font-weight: 550; margin: 16px 0 8px; }
+.fw-error p { font-size:16px; line-height: 1.9; color: var(--fw-muted); margin: 0 0 17px; }
+.fw-retry { display: flex; gap: 8px; align-items: center; padding: 0; background: transparent; color: var(--fw-green) !important; font-size:16px !important; }
+.fw-inline-error p, .fw-notice { font-size:16px; color: var(--fw-muted); margin: 11px 0 0; }
 @keyframes fw-spin { to { transform: rotate(360deg); } }
 @media (prefers-color-scheme: dark) {
   .fw-app { --fw-paper: #202b25; --fw-ink: #e4ebdf; --fw-muted: #a2afa1; --fw-line: #37483c; --fw-green: #5a7c5d; --fw-wash: #28382d; --fw-shadow: 0 18px 68px #0006; }
@@ -277,3 +277,11 @@
 .fw-settings-tabs button:focus-visible { outline:2px solid var(--fw-green); outline-offset:2px; }
 .fw-settings-embedded > .fw-provider-frame { flex:1; height:0; min-height:0; }
 .fw-provider-frame { background:var(--fw-paper); color-scheme:normal; }
+/* 阅读文字保留清晰层级，辅助信息不再压缩为小字 */
+.fw-app{font-size:max(18px,var(--fw-font,18px));word-spacing:normal;text-indent:0;text-transform:none}
+.fw-app .fw-sentence{white-space:normal;word-spacing:normal;text-align:left;text-indent:0;unicode-bidi:plaintext}
+.fw-app :is(.fw-brand,.fw-brand-caption,.fw-eyebrow,.fw-context-note,.fw-learning-note,.fw-candidate-reason,.fw-expression-details,.fw-result-details,.fw-tooltip,.fw-offset,.fw-offset select,.fw-tools button,.fw-header-config,.fw-footer>span,.fw-preference-group p,.fw-settings button,.fw-settings label){font-size:max(16px,calc(var(--fw-font,18px) * .95))!important;line-height:1.6}
+.fw-app .fw-settings-tabs button{font-size:18px!important}
+.fw-app :is(.fw-primary,.fw-speech button){font-size:16px!important}
+.fw-app .fw-image-settings{font-size:18px}
+.fw-app .fw-neighbor{font-size:max(16px,var(--fw-font,18px));line-height:1.6}

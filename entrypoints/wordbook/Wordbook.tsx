@@ -82,7 +82,7 @@ export function Wordbook() {
   const [sourceKind, setSourceKind] = useState<'' | 'video' | 'web'>('');
   const [selected, setSelected] = useState<Set<string>>(new Set()); const [batchOpen, setBatchOpen] = useState(false); const [batch, setBatch] = useState({ partOfSpeech: '', tags: '', examTags: '', status: '' });
   const [lookingUp, setLookingUp] = useState(false);
-  const [undoToken, setUndoToken] = useState(''); const [reviewing, setReviewing] = useState(false); const fileInput = useRef<HTMLInputElement>(null); const requestId = useRef(0); const limit = 40;
+  const [undoToken, setUndoToken] = useState(''); const [reviewing, setReviewing] = useState(new URLSearchParams(location.search).get('review') === '1'); const fileInput = useRef<HTMLInputElement>(null); const requestId = useRef(0); const limit = 40;
   useLayoutEffect(() => { document.documentElement.dataset.bookTheme = theme; }, [theme]);
   useEffect(() => {
     void browser.storage.local.get(['flowword-book-theme', 'flowword-book-layout.v1', 'flowword-book-thumbnails.v1']).then((stored) => {

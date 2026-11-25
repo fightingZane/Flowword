@@ -49,13 +49,24 @@ try {
   }
   await run.worker.evaluate(async () => { const key='flowword.appearance.v1'; const stored=await chrome.storage.local.get(key); await chrome.storage.local.set({[key]:{...stored[key],panelTheme:'blue'}}); });
   await ball.click({button:'right'});
-  await page.locator('.fw-app').evaluate((node) => { for (const [key,color] of Object.entries({paper:'#1d2122',ink:'#cbdce8',muted:'#9dafa8',line:'#315064',green:'#365c75',wash:'#252b2e','on-green':'#d3e3ef'})) node.style.setProperty('--fw-'+key,color); });
+  await page.locator('.fw-app').evaluate((node) => { for (const [key,color] of Object.entries({paper:'#1d2122',ink:'#cbdce8',muted:'#9dafa8',line:'#315064',green:'#365c75',wash:'#e0eef8','on-green':'#d3e3ef'})) node.style.setProperty('--fw-'+key,color); });
   await page.locator('.fw-settings-tabs').getByRole('button',{name:'总设置',exact:true}).click();
   const matched=page.frameLocator('iframe[title="模型与快捷键设置"]'); await matched.getByRole('heading',{name:'使用范围'}).waitFor();
   await page.waitForFunction(() => document.querySelector('flowword-ui')?.shadowRoot?.querySelector('iframe')?.src.includes('palette='));
   const outside=await page.locator('.fw-bubble').evaluate((node)=>({background:getComputedStyle(node).backgroundColor,color:getComputedStyle(node).color}));
   const inside=await matched.locator('main').evaluate((node)=>({background:getComputedStyle(node).backgroundColor,color:getComputedStyle(node).color}));
   assert.deepEqual(inside,outside);
+  await matched.locator('.scope-sites').evaluate((node) => { if (!node.children.length) { const label=document.createElement('label'); const span=document.createElement('span'); const strong=document.createElement('strong'); strong.textContent='Authored English reading fixture'; span.append(strong); label.append(span); node.append(label); } });   // 无tabs授权时只补自编样式夹具，不冒充真实标签读取验收
+  const cardColors = await matched.locator('.scope-sites label').first().evaluate((node) => {
+    const style = getComputedStyle(node); const text = getComputedStyle(node.querySelector('strong'));
+    const rgb = (color) => color.match(/[\d.]+/g).slice(0,3).map(Number);
+    const luminance = (color) => { const c = rgb(color).map((v) => { v /= 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return c[0]*.2126+c[1]*.7152+c[2]*.0722; };
+    const a = luminance(style.backgroundColor); const b = luminance(text.color);
+    return { background:style.backgroundColor,color:text.color,maximum:Math.max(...rgb(style.backgroundColor)),contrast:(Math.max(a,b)+.05)/(Math.min(a,b)+.05) };
+  });
+  assert(cardColors.maximum < 90, JSON.stringify(cardColors)); assert(cardColors.contrast >= 4.5, JSON.stringify(cardColors));
+  const inactive = await matched.getByRole('button',{name:'模型服务',exact:true}).evaluate((node)=>getComputedStyle(node).backgroundColor);
+  assert(Math.max(...inactive.match(/[\d.]+/g).slice(0,3).map(Number)) < 90, inactive);
   const accent=await matched.getByRole('button',{name:'显示所有打开的网站',exact:true}).evaluate((node)=>getComputedStyle(node).backgroundColor); assert.equal(accent,'rgb(54, 92, 117)');
   report.cases.push({name:'actual parent palette overrides named theme',outside,inside});
   await page.screenshot({path:'test-results/settings-v092-matched.png'});

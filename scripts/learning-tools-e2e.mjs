@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { launchTestBrowser } from './test-browser.mjs';
+const run = await launchTestBrowser(); const cases = []; const page = await run.context.newPage(); page.setDefaultTimeout(15000);
+try {
+  const fixture = await readFile('tests/fixtures/player.html', 'utf8'); const media = await readFile('tests/fixtures/test-video.webm');
+  await run.context.route('https://www.youtube.com/**', (route) => {
+    if (new URL(route.request().url()).pathname !== '/flowword-test-video.webm') return route.fulfill({ contentType: 'text/html', body: fixture });
+    const range = route.request().headers().range?.match(/^bytes=(\d+)-(\d*)$/); const start = Number(range?.[1] || 0); const end = Math.min(media.length - 1, range?.[2] ? Number(range[2]) : media.length - 1);
+    return route.fulfill({ status: range ? 206 : 200, contentType: 'video/webm', headers: { 'Accept-Ranges': 'bytes', ...(range ? { 'Content-Range': `bytes ${start}-${end}/${media.length}` } : {}) }, body: media.subarray(start, end + 1) });
+  });
+  await run.worker.evaluate(() => chrome.storage.local.set({ 'flowword.enabled.v1': true, 'flowword.onlineTranslation.v1': false }));
+  await page.goto('https://www.youtube.com/watch?v=learning-tools');
+  await page.locator('video.html5-main-video').evaluate(async (video) => { const track = video.addTextTrack('subtitles', 'English', 'en'); track.mode = 'showing'; track.addCue(new VTTCue(0, 1.5, 'An obscure reference explains latency.')); track.addCue(new VTTCue(1.5, 4, 'A following sentence is here.')); await video.play(); video.pause(); video.currentTime = .4; });
+  await page.getByRole('button', { name: '暂停视频并捕获字幕', exact: true }).click(); await page.locator('.fw-candidate').first().waitFor();
+  const speech = page.getByRole('button', { name: /^朗读 / }).first(); await speech.click(); await speech.click();
+  assert.equal(await page.evaluate(() => typeof speechSynthesis.speak === 'function'), true); cases.push('发音入口可重复点击且浏览器提供语音API，未验证实际音频输出');
+  await page.getByLabel('精听速度', { exact: true }).selectOption('0.5');
+  await page.getByRole('button', { name: '循环精听', exact: true }).click();
+  await page.waitForFunction(() => document.querySelector('video').playbackRate === .5 && !document.querySelector('video').paused);
+  await page.waitForFunction(() => document.querySelector('video').currentTime > .8);
+  await page.waitForFunction(() => document.querySelector('video').currentTime < .5, null, { timeout: 10000 });
+  await page.getByRole('button', { name: '理解了，继续', exact: true }).click();
+  await page.waitForFunction(() => { const video = document.querySelector('video'); return video.playbackRate === 1 && video.currentTime >= 1.5 && !video.paused; }); cases.push('真实HTMLVideoElement慢速循环字幕，理解后恢复原速并从已知句尾继续');
+  await page.locator('video.html5-main-video').evaluate((video) => video.pause());
+  const dom = await run.context.newPage(); await dom.goto('https://www.youtube.com/watch?v=learning-dom');
+  await dom.locator('video.html5-main-video').evaluate(async (video) => { const update = () => window.testCaption(video.currentTime < 1.5 ? 'An obscure reference explains latency.' : 'A following sentence is here.'); video.addEventListener('timeupdate', update); video.addEventListener('seeked', update); await video.play(); });
+  await dom.waitForFunction(() => document.querySelector('video').currentTime > .5);
+  await dom.getByRole('button', { name: '暂停视频并捕获字幕', exact: true }).click(); await dom.getByRole('button', { name: '循环精听', exact: true }).click();
+  await dom.waitForFunction(() => document.querySelector('video').currentTime > 1.2);
+  await dom.waitForFunction(() => document.querySelector('video').currentTime < .7, null, { timeout: 10000 });
+  await dom.getByRole('button', { name: '理解了，继续', exact: true }).click();
+  await dom.waitForFunction(() => document.querySelector('video').currentTime >= 1.5 && document.querySelector('video').playbackRate === 1);
+  await dom.close(); cases.push('动态DOM字幕以真实切句确认句尾，每轮重新识别，理解后不回跳捕获时刻');
+  const book = await run.context.newPage(); await book.goto(`chrome-extension://${run.extensionId}/wordbook.html`);
+  const history = await book.evaluate(() => chrome.runtime.sendMessage({ type: 'FLOWWORD_HISTORY_LIST' })); assert.equal(history.ok, true); assert.ok(history.items.some((item) => item.context.sentence.includes('obscure') && item.context.time === 0));
+  await page.getByRole('button', { name: '暂停视频并捕获字幕', exact: true }).click({ button: 'right' }); await page.getByRole('button', { name: '打开单词本', exact: true }).click(); await page.getByRole('button', { name: '最近学习 · 继续断点', exact: true }).click(); await page.getByRole('region', { name: '最近学习记录' }).waitFor(); await page.getByText('最近断点', { exact: true }).waitFor();
+  await page.getByRole('button', { name: '返回词本', exact: true }).click(); await page.getByText(/^今日待复习/).waitFor(); cases.push('查看字幕记录真实原句与断点，悬浮词本可看最近记录和每日待复习提示');
+  const resumeSource = history.items.find((item) => item.context.url.includes('v=learning-tools')).context;
+  const continued = await book.evaluate((source) => chrome.runtime.sendMessage({ type: 'FLOWWORD_CONTINUE_SOURCE', source }), resumeSource);
+  assert.equal(continued.ok, true); assert.equal(continued.continued, true);
+  await page.waitForFunction(() => !document.querySelector('video').paused && document.querySelector('video').currentTime < 1);
+  await page.waitForFunction(() => document.querySelector('video').currentTime > 1.7 && !document.querySelector('video').paused);
+  cases.push('真实历史断点回跳后持续播放，越过句末不触发单句重听暂停');
+  await mkdir('test-results', { recursive: true }); await page.screenshot({ path: 'test-results/learning-tools.png', fullPage: true }); await writeFile('test-results/learning-tools-report.json', JSON.stringify({ environment: 'production MV3; synthetic native captions; real finite video playback; speech UI only, audible output unverified; no cloud model calls', cases }, null, 2)); console.log(`PASS learning tools ${cases.length} cases`);
+} finally { await run.context.close(); }

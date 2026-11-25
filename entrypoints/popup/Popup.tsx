@@ -12,6 +12,8 @@ export function Popup() {
   const [hint, setHint] = useState('正在连接当前页面');
   const [error, setError] = useState('');
   const [siteOrigin, setSiteOrigin] = useState('');
+  const [due, setDue] = useState<string>('');
+  useEffect(() => { let active = true; void browser.runtime.sendMessage({ type: 'FLOWWORD_REVIEW_SUMMARY' }).then((response) => { if (active && response?.ok) setDue(response.capped ? '100+' : String(response.count)); }).catch(() => {}); return () => { active = false; }; }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -101,6 +103,9 @@ export function Popup() {
     <p className="page-hint" role="status"><span className={page ? 'connected' : ''} />{hint}</p>
     {siteOrigin && <button type="button" disabled={saving} onClick={() => void enableSite()}>在此网站启用 · {siteOrigin}</button>}
     {error && <p className="error" role="alert">{error}</p>}
+    {due && <button type="button" onClick={() => void browser.tabs.create({ url: browser.runtime.getURL('/wordbook.html') + '?review=1' })}>今日待复习 {due} · 开始复习</button>}
+    <button type="button" onClick={() => void browser.runtime.sendMessage({ type: 'FLOWWORD_PDF_OPEN' })}>打开本地PDF文字阅读</button>
+    <button type="button" onClick={() => void browser.runtime.sendMessage({ type: 'FLOWWORD_IMAGE_START' }).then((response) => { if (!response?.ok) setError(response?.error || '图片框选启动失败'); else window.close(); })}>框选图片翻译 · Alt+Shift+I</button>
     <div className="howto"><div><span>01</span><p>选中网页英文，或打开视频的 <b>English 字幕</b></p></div><div><span>02</span><p>点击「翻译」，或点击悬浮球暂停视频</p></div><div><span>03</span><p>收藏值得记住的词句，进入词本复习</p></div></div>
     <footer><button type="button" onClick={() => void openScope()}>总设置 · 网站使用范围</button><button type="button" onClick={() => void openPanel('book')}>打开单词本<Icon name="arrow" size={14} /></button><button type="button" onClick={() => void openPanel('provider')}>云端模型与快捷键设置<Icon name="arrow" size={14} /></button><button type="button" onClick={() => void resetPosition()}>重置悬浮球位置<Icon name="arrow" size={14} /></button><span>右键悬浮球配置外观</span></footer>
   </main>;

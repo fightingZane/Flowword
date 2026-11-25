@@ -1,3 +1,4 @@
+import { measureModelRequest } from './request-metrics';
 export const TRANSLATION_ORIGIN = 'https://api.mymemory.translated.net';
 
 export function translationText(payload: unknown, original: string): string {
@@ -36,7 +37,8 @@ export function splitTranslation(text: string): string[] {
   return chunks;   // 保留每个已捕获词语，只按空白分段，不截断或补造原句
 }
 
-export async function requestTranslation(text: string, fetcher: typeof fetch = fetch, signal?: AbortSignal): Promise<string> {
+// requestTranslationUntracked 请求text参考机译，fetcher支持模拟且signal用于取消，限长失败不发请求
+async function requestTranslationUntracked(text: string, fetcher: typeof fetch = fetch, signal?: AbortSignal): Promise<string> {
   if (!validTranslationInput(text)) throw new Error('这段字幕过长，请选择较短片段后翻译');
   const url = new URL('/get', TRANSLATION_ORIGIN);
   url.searchParams.set('q', text);
@@ -44,4 +46,8 @@ export async function requestTranslation(text: string, fetcher: typeof fetch = f
   const response = await fetcher(url, { signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(10000)]) : AbortSignal.timeout(10000), credentials: 'omit', referrerPolicy: 'no-referrer' });
   if (!response.ok) throw new Error(`翻译服务暂不可用（HTTP ${response.status}）`);
   return translationText(await response.json(), text);
+}
+// requestTranslation 计量MyMemory实际分段请求，text与signal沿用原函数，每个真实请求单独计一次
+export async function requestTranslation(text: string, fetcher: typeof fetch = fetch, signal?: AbortSignal): Promise<string> {
+  return measureModelRequest('mymemory', 'translate', (tracked) => requestTranslationUntracked(text, tracked, signal), fetcher, signal);
 }

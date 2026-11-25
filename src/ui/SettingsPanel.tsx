@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { THEMES } from './themes';
 import { EmbeddedSettings } from './EmbeddedSettings';
 import { SelectionSettings } from './SelectionSettings';
+import { ImageSettings } from './ImageSettings';
 import { browser } from 'wxt/browser';
 
 interface Props { settings: Settings; onAppearance(value: Partial<Appearance>): Promise<void>; onOnline(value: boolean): Promise<void>; onError(message: string): void; onProvider(): void }
@@ -12,11 +13,11 @@ interface Props { settings: Settings; onAppearance(value: Partial<Appearance>): 
 // onAppearance和onOnline保存用户修改，onError显示失败，API密钥必须在独立扩展页输入
 export function SettingsPanel({ settings, onAppearance, onOnline, onError, onProvider }: Props) {
   const appearance = settings.appearance;
-  const [tab, setTab] = useState<'scope' | 'video' | 'selection'>('video');
+  const [tab, setTab] = useState<'scope' | 'video' | 'selection' | 'image'>('video');
   const [online, setOnline] = useState(settings.onlineTranslation);
   useEffect(() => setOnline(settings.onlineTranslation), [settings.onlineTranslation]);
   const update = (value: Partial<Appearance>) => void onAppearance(value).catch(() => onError('配置保存失败，请重试'));
-  return <div className={`fw-settings${tab === 'scope' ? ' fw-settings-embedded' : ''}`}><nav className="fw-settings-tabs" aria-label="配置分类">{([ ['scope','总设置'],['video','视频学习'],['selection','划词翻译'] ] as const).map(([id, label]) => <button type="button" key={id} aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</button>)}</nav>{tab === 'scope' ? <EmbeddedSettings view="scope" /> : tab === 'selection' ? <SelectionSettings /> : <>
+  return <div className={`fw-settings${tab === 'scope' ? ' fw-settings-embedded' : ''}`}><nav className="fw-settings-tabs" aria-label="配置分类">{([ ['scope','总设置'],['video','视频学习'],['selection','文字学习'],['image','图片翻译'] ] as const).map(([id, label]) => <button type="button" key={id} aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</button>)}</nav>{tab === 'scope' ? <EmbeddedSettings view="scope" /> : tab === 'selection' ? <SelectionSettings /> : tab === 'image' ? <ImageSettings /> : <>
     <section className="fw-preference-group"><h2>阅读外观</h2>
     <label htmlFor="fw-font-size">字体大小 <output>{appearance.fontSize}px</output><input id="fw-font-size" type="range" min="14" max="24" step="1" value={appearance.fontSize} onChange={(event) => update({ fontSize: Number(event.target.value) })} /></label>
     <label htmlFor="fw-panel-width">翻译框宽度 <output>{appearance.panelWidth}px</output><input id="fw-panel-width" type="range" min="300" max="1200" step="10" value={appearance.panelWidth} onChange={(event) => update({ panelWidth: Number(event.target.value) })} /></label>

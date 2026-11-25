@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ReplayController, type ReplayVideo } from '../src/core/replay-controller';
+import { DOM_REPLAY_LIMITS, ReplayController, type ReplayVideo } from '../src/core/replay-controller';
 
 class TestVideo extends EventTarget implements ReplayVideo {
   private time = 5;
@@ -92,4 +92,56 @@ it('DOM首次观测的零长度片段也允许等待真实转换，外部seek仍
   await controller.repeat(video, { start: 2, end: 2 }, () => true, undefined, () => false);
   video.currentTime = 9;
   expect(controller.active).toBe(false); vi.advanceTimersByTime(1000); expect(video.pause).not.toHaveBeenCalled();
+});
+
+it('DOM未能确认边界时有界退出并提示，不能把观测终点或兜底上限当作句末暂停', async () => {
+  const controller = new ReplayController(); const video = new TestVideo(); const finished = vi.fn(); const notice = vi.fn();
+  await controller.repeat(video, { start: 2, end: 2.2 }, () => true, finished, () => false, notice);
+  video.advance(3); vi.advanceTimersByTime(30); expect(controller.active).toBe(true); expect(video.pause).not.toHaveBeenCalled();
+  video.advance(2 + DOM_REPLAY_LIMITS.mediaSeconds); vi.advanceTimersByTime(30);
+  expect(controller.active).toBe(false); expect(video.pause).not.toHaveBeenCalled(); expect(finished).not.toHaveBeenCalled();
+  expect(notice).toHaveBeenCalledExactlyOnceWith('未能确认这段字幕的结束位置，已退出重听并继续播放');
+  vi.advanceTimersByTime(1000); expect(notice).toHaveBeenCalledOnce();
+});
+
+it('DOM长时间缓冲不能泄漏会话，墙钟兜底只退出提示不暂停', async () => {
+  const controller = new ReplayController(); const video = new TestVideo(); const notice = vi.fn();
+  await controller.repeat(video, { start: 2, end: 2.2 }, () => true, undefined, () => false, notice);
+  vi.advanceTimersByTime(DOM_REPLAY_LIMITS.wallMilliseconds);
+  expect(controller.active).toBe(false); expect(video.pause).not.toHaveBeenCalled(); expect(notice).toHaveBeenCalledOnce();
+});
+
+it('真正seek完成前不读取旧DOM字幕，避免在回跳过程误判目标已结束', async () => {
+  const controller = new ReplayController(); const video = new TestVideo(); const boundary = vi.fn(() => true); let time = 5;
+  Object.defineProperty(video, 'currentTime', { get: () => time, set: (value: number) => { time = value; video.dispatchEvent(new Event('seeking')); } });
+  await controller.repeat(video, { start: 2, end: 2.2 }, () => true, undefined, boundary);
+  vi.advanceTimersByTime(300); expect(boundary).not.toHaveBeenCalled(); expect(video.pause).not.toHaveBeenCalled();
+  video.dispatchEvent(new Event('seeked')); vi.advanceTimersByTime(30); expect(boundary).toHaveBeenCalledOnce(); expect(video.pause).toHaveBeenCalledOnce();
+});
+
+it('已在句首时不等待不存在的seek事件，仍能按真实cue结束暂停', async () => {
+  const controller = new ReplayController(); const video = new TestVideo(); video.advance(2); const seek = vi.spyOn(video, 'currentTime', 'set');
+  await controller.repeat(video, { start: 2, end: 4 }, () => true); expect(seek).not.toHaveBeenCalled();
+  video.advance(4); vi.advanceTimersByTime(30); expect(video.pause).toHaveBeenCalledOnce();
+});
+
+it('DOM读取异常转换为可见兜底提示，不抛出计时器错误也不错误暂停', async () => {
+  const controller = new ReplayController(); const video = new TestVideo(); const notice = vi.fn();
+  await controller.repeat(video, { start: 2, end: 2.2 }, () => true, undefined, () => { throw new Error('Caption detached'); }, notice);
+  expect(controller.active).toBe(false); expect(video.pause).not.toHaveBeenCalled(); expect(notice).toHaveBeenCalledOnce();
+});
+
+it('取消尚未完成的play也立即结束repeat等待，旧play拒绝不覆盖新会话', async () => {
+  const controller = new ReplayController(); const video = new TestVideo(); let reject!: (error: Error) => void;
+  video.play.mockImplementation(() => new Promise<void>((_done, fail) => { reject = fail; }));
+  const operation = controller.repeat(video, { start: 2, end: 4 }, () => true); controller.cancel(); await operation;
+  const next = new TestVideo(); await controller.repeat(next, { start: 2, end: 4 }, () => true); reject(new Error('Old play aborted')); await Promise.resolve();
+  expect(controller.active).toBe(true); expect(video.pause).not.toHaveBeenCalled(); controller.cancel();
+});
+
+it('DOM倒置范围和被duration裁到不足最小长度的native范围均在play前拒绝', async () => {
+  const controller = new ReplayController(); const video = new TestVideo();
+  await expect(controller.repeat(video, { start: 2, end: 1 }, () => true, undefined, () => false)).rejects.toThrow('字幕时间范围');
+  await expect(controller.repeat(video, { start: 89.96, end: 100 }, () => true)).rejects.toThrow('字幕时间范围');
+  expect(video.play).not.toHaveBeenCalled();
 });

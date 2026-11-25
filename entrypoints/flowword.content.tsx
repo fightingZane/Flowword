@@ -7,6 +7,8 @@ import { GenericSubtitleAdapter, GenericVideoController } from '../src/adapters/
 import { createDomReplayBoundary, latestObservedRange, prefetchItems, readTrackSegments, selectEnglishTrack, subtitleTimeline, type PrefetchItem } from '../src/adapters/html5-subtitles';
 import { InteractionController } from '../src/core/interaction-controller';
 import { ReplayController } from '../src/core/replay-controller';
+import { IntensiveListeningController } from '../src/core/intensive-listening';
+import { ReconcileScheduler } from '../src/core/reconcile-scheduler';
 import { normalizeReplaySource, sourceMatches } from '../src/core/source-replay';
 import { assembleSentence, normalizeText } from '../src/core/sentence';
 import { analyzeVocabulary } from '../src/core/vocabulary';
@@ -39,6 +41,7 @@ export default defineContentScript({
     // 保留 YouTube 标准 watch 限制，其他站使用唯一主视频身份
     const pageKey = () => videos instanceof GenericVideoController ? videos.key() : videoKey();
     const replay = new ReplayController();
+    const intensive = new IntensiveListeningController(replay);
     let following = false;
     let followOwnPlay: HTMLVideoElement | null = null;
     let lastFollow = '';
@@ -57,10 +60,17 @@ export default defineContentScript({
     function nearbySnapshot(snapshot: SubtitleSnapshot): SubtitleSnapshot {
       const video = videos.current();
       const source = snapshot.selected.source;
-      const available = video && source === 'text-track' ? readTrackSegments(selectEnglishTrack(video), 'text-track') : snapshot.segments;
-      const past = available.filter((item) => item.start <= snapshot.selected.start && item.end >= snapshot.selected.start - 12).slice(-6);
-      const future = available.filter((item) => item.start > snapshot.selected.start).slice(0, 4);
-      return { ...snapshot, segments: [...past, ...future] };
+      const available = video && source !== 'youtube-dom' ? readTrackSegments(selectEnglishTrack(video), source) : snapshot.segments;
+      const nearby = available.filter((item) => item.source === source && item.start <= snapshot.selected.end + 30
+        && item.end >= snapshot.selected.start - 30)
+        .sort((left, right) => Math.abs(left.start - snapshot.selected.start) - Math.abs(right.start - snapshot.selected.start));
+      const segments = [snapshot.selected]; let characters = snapshot.selected.text.length;
+      for (const item of nearby) {
+        if (item.start === snapshot.selected.start && item.text === snapshot.selected.text) continue;
+        if (segments.length >= 80 || characters + item.text.length > 8000) break;
+        segments.push(item); characters += item.text.length;
+      }
+      return { ...snapshot, segments: segments.sort((left, right) => left.start - right.start) };
     }   // 只保留当前附近的真实字幕，不缓存或上传完整视频轨道
 
     const subtitlePort: SubtitlePort = {
@@ -99,6 +109,7 @@ export default defineContentScript({
     // repeatSentence 意为重听当前原句，无参数，面板按钮和浏览器快捷键共用
     // 原生轨道按真实 cue 结束，DOM 回放中观察目标字幕切换，点击时刻不作为终点
     async function repeatSentence() {
+      intensive.stop();
       const context = controller.getSnapshot().context;
       const snapshot = context ?? subtitlePort.capture(videos.capture(), settings.offset);
       const video = videos.current();
@@ -109,7 +120,8 @@ export default defineContentScript({
       subtitles.sample();
       await replay.repeat(video, latestObservedRange(snapshot, subtitles.cache.all()), () => videos.current() === video && pageKey() === key && video.currentSrc === source,
         () => { try { controller.adoptReplayPause(); } catch { controller.reset(); } },
-        snapshot.selected.source === 'youtube-dom' ? createDomReplayBoundary(snapshot, readVisibleYouTubeCaption, () => video.currentTime) : undefined);
+        snapshot.selected.source === 'youtube-dom' ? createDomReplayBoundary(snapshot, readVisibleYouTubeCaption, () => video.currentTime) : undefined,
+        (message) => controller.releaseReplayControl(message));
       if (context && replay.active) controller.rebaseHandle();   // 句末暂停属于用户主动要求的重听，新归属允许显式继续
     }
 
@@ -159,7 +171,8 @@ export default defineContentScript({
         void controller.follow(snapshot, true);
         await replay.repeat(video, latestObservedRange(snapshot, subtitles.cache.all()), () => videos.current() === video && pageKey() === key && video.currentSrc === media,
           () => { try { controller.adoptReplayPause(); } catch { controller.reset(); } },
-          snapshot.selected.source === 'youtube-dom' ? createDomReplayBoundary({ ...snapshot, selected: { ...snapshot.selected, text: expected } }, readVisibleYouTubeCaption, () => video.currentTime) : undefined);
+          snapshot.selected.source === 'youtube-dom' ? createDomReplayBoundary({ ...snapshot, selected: { ...snapshot.selected, text: expected } }, readVisibleYouTubeCaption, () => video.currentTime) : undefined,
+          (message) => controller.releaseReplayControl(message));
       } finally { sourceReplayPending--; }
     }
 
@@ -167,6 +180,7 @@ export default defineContentScript({
     // startFollow 意为启用字幕播放跟随，无参数，由面板明确操作启动
     // 先检查主视频，再播放并进入跟随，不把后续云端译文速度当作视频暂停条件
     async function startFollow() {
+      intensive.stop();
       videos.capture();   // 先验证普通视频、主对象与来源，失败时保持当前学习内容
       const video = videos.current()!;
       replay.cancel(); controller.reset();
@@ -224,8 +238,8 @@ export default defineContentScript({
     // IDLE 停止跟随和重听，重新捕获先退出旧播放辅助会话，失效时解除订阅
     const unsubscribe = controller.subscribe(() => {
       const phase = controller.getSnapshot().phase;
-      if (phase === 'IDLE') { following = false; lastFollow = ''; replay.cancel(); }
-      if (phase === 'CAPTURING') { following = false; replay.cancel(); }
+      if (phase === 'IDLE') { following = false; lastFollow = ''; intensive.stop(); replay.cancel(); }
+      if (phase === 'CAPTURING' || phase === 'RESUME') { following = false; intensive.stop(); replay.cancel(); }
     });
 
     // render 意为刷新悬浮界面，无参数，挂载和外观配置变更时调用
@@ -237,18 +251,36 @@ export default defineContentScript({
         onOffset={(offset) => writeSetting('offset', offset)}
         onAppearance={writeAppearance}
         onOnlineTranslation={(value) => writeSetting('onlineTranslation', value)}
-        onRepeat={repeatSentence} onFollow={startFollow} />);
+        onRepeat={repeatSentence} onFollow={startFollow} onIntensive={intensiveAction} isIntensiveActive={() => intensive.active} />);
       renderSelection();
     }
 
     // renderSelection 刷新普通网页选区组件，无参数，不依赖视频存在，不传递模型密钥
-    function renderSelection() { selectionRoot?.render(<SelectionApp enabled={settings.enabled && settings.selection?.enabled !== false} autoTranslate={settings.selection?.autoTranslate === true} pageUrl={selectionPageUrl} fontSize={settings.selection?.fontSize ?? DEFAULT_SELECTION.fontSize} theme={settings.selection?.theme ?? DEFAULT_SELECTION.theme} requestedPanel={selectionPanel} />); }
+    function renderSelection() { selectionRoot?.render(<SelectionApp enabled={settings.enabled} selectionEnabled={settings.selection?.enabled !== false} hoverEnabled={settings.selection?.hoverEnabled === true} hoverPanel={settings.selection?.hoverPanel} autoTranslate={settings.selection?.autoTranslate === true} fixedAutoTranslate={settings.selection?.fixedAutoTranslate === true} pageUrl={selectionPageUrl} fontSize={settings.selection?.fontSize ?? DEFAULT_SELECTION.fontSize} theme={settings.selection?.theme ?? DEFAULT_SELECTION.theme} requestedPanel={selectionPanel} />); }
 
+    // intensiveAction 按用户action控制当前句精听，rate只用于本次循环，不调用额外模型
+    // DOM每轮重新确认边界，无法确认时退出并归还控制权，不能用捕获时刻当作句末
+    async function intensiveAction(action: 'start' | 'stop' | 'continue', rate: number) {
+      if (action === 'stop') { intensive.stop(); controller.notify('精听已停止'); return; }
+      if (action === 'continue') { await intensive.understood(); controller.close(); return; }
+      const context = controller.getSnapshot().context;
+      const video = videos.current();
+      if (!context || !video || pageKey() !== context.videoKey) throw new Error('请先捕获当前字幕');
+      following = false; subtitles.sample();
+      const key = context.videoKey; const source = video.currentSrc;
+      await intensive.start(video, latestObservedRange(context, subtitles.cache.all()),
+        () => videos.current() === video && pageKey() === key && video.currentSrc === source, rate,
+        context.selected.source === 'youtube-dom' ? () => createDomReplayBoundary(context, readVisibleYouTubeCaption, () => video.currentTime) : undefined,
+        (message) => controller.releaseReplayControl(message));
+      if (intensive.active) controller.rebaseHandle();
+    }
+
+    const uiCss = await (await fetch(browser.runtime.getURL('/') + 'content-scripts/flowword.css')).text();
     const ui = await createShadowRootUi(ctx, {
       name: 'flowword-ui',
       position: 'inline',
       anchor: 'body',
-      css: await (await fetch(browser.runtime.getURL('/') + 'content-scripts/flowword.css')).text(),
+      css: uiCss,
       isolateEvents: ['keydown', 'keyup', 'keypress', 'click', 'dblclick', 'contextmenu', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'pointercancel'],
       // onMount 意为挂载 React，container 是隔离后的 Shadow 内容容器
       // 创建一个根节点后渲染，重复挂载由 UI 生命周期保证先移除旧实例
@@ -268,7 +300,7 @@ export default defineContentScript({
 
     const selectionUi = await createShadowRootUi(ctx, {
       name: 'flowword-selection-ui', position: 'inline', anchor: 'body',
-      css: await (await fetch(browser.runtime.getURL('/') + 'content-scripts/flowword.css')).text(),
+      css: uiCss,
       isolateEvents: ['keydown', 'keyup', 'keypress', 'click', 'dblclick', 'contextmenu', 'mousedown', 'mouseup', 'pointerdown', 'pointerup'],
       // onMount 在独立ShadowRoot挂载选区组件，container只属于本扩展，普通页面不能读取设置iframe
       onMount(container) { const app = document.createElement('div'); container.append(app); selectionRoot = createRoot(app); renderSelection(); },
@@ -282,7 +314,7 @@ export default defineContentScript({
       if (event && replay.ownsEvent(event)) return;
       if (event?.type === 'play' && followOwnPlay === event.target && following) return;
       if (event?.type === 'play' && controller.getSnapshot().phase === 'RESUME') return;
-      replay.cancel(); following = false; lastFollow = '';
+      intensive.stop(); replay.cancel(); following = false; lastFollow = '';
       prefetchAbort?.abort(); prefetchAbort = undefined;
       prefetchRevision++; prefetchPending = false; stableCaption = ''; attemptedPrefetch.clear();
       controller.reset();
@@ -318,9 +350,10 @@ export default defineContentScript({
     function reconcile() {
       if (ctx.isInvalid) return;
       if (selectionPageUrl !== location.href) { selectionPageUrl = location.href; renderSelection(); }
-      if (settings.enabled && settings.selection?.enabled !== false && !selectionMounted) { selectionUi.mount(); selectionMounted = true; }
-      if ((!settings.enabled || settings.selection?.enabled === false) && selectionMounted) { selectionUi.remove(); selectionMounted = false; }
-      const key = pageKey();
+      const textEnabled = settings.enabled && (settings.selection?.enabled !== false || settings.selection?.hoverEnabled === true);
+      if (textEnabled && !selectionMounted) { selectionUi.mount(); selectionMounted = true; }
+      if (!textEnabled && selectionMounted) { selectionUi.remove(); selectionMounted = false; }
+      const key = settings.enabled ? pageKey() : null;
       const enabled = settings.enabled && Boolean(key);
       if (key !== currentVideoKey) {
         mediaChanged();
@@ -340,9 +373,11 @@ export default defineContentScript({
       const revision = ++settingsRevision;
       try {
         const next = await readSettings();
+        const scope = await readScope();
         if (ctx.isInvalid || revision !== settingsRevision) return;
-        settings = { ...next, enabled: next.enabled && scopeAllows(await readScope(), location.href) };
+        settings = { ...next, enabled: next.enabled && scopeAllows(scope, location.href) };
         reconcile();
+        scheduler.wake();
         renderSelection();
         render();
         void refreshProvider();
@@ -353,13 +388,20 @@ export default defineContentScript({
     // 返回安全状态或命令结果，撤权按自身 origin 筛选，不接受网页跨来源调用
     const messages = (message: unknown, sender: Browser.runtime.MessageSender): Promise<unknown> | undefined => {
       if (sender.id !== browser.runtime.id || !message || typeof message !== 'object' || !('type' in message)) return;
-      if ((message.type === 'FLOWWORD_SOURCE_PROBE' || message.type === 'FLOWWORD_SOURCE_REPLAY') && 'source' in message) {
+      if ((message.type === 'FLOWWORD_SOURCE_PROBE' || message.type === 'FLOWWORD_SOURCE_REPLAY' || message.type === 'FLOWWORD_SOURCE_CONTINUE') && 'source' in message) {
         return (async () => {
           try {
             const source = normalizeReplaySource(message.source);
             const matches = settings.enabled && sourceMatches(source, location.href, pageKey());
             if (message.type === 'FLOWWORD_SOURCE_PROBE') return { ok: true, matches };
             if (!matches) return { ok: false, error: '当前页面不匹配收藏视频或插件未开启' };
+            if (message.type === 'FLOWWORD_SOURCE_CONTINUE') {
+              const video = videos.current(); if (!video) throw new Error('来源播放器尚未就绪');
+              intensive.stop(); replay.cancel(); controller.reset();
+              await seekSourceVideo(video, source.time);
+              if (ctx.isInvalid || videos.current() !== video || !sourceMatches(source, location.href, pageKey())) throw new Error('来源视频已切换');
+              await video.play(); return { ok: true, continued: true };
+            }
             await replaySource(source); return { ok: true, replaying: true };
           } catch (error) { return { ok: false, error: error instanceof Error ? error.message : '来源重听失败' }; }
         })();
@@ -396,9 +438,26 @@ export default defineContentScript({
     browser.runtime.onMessage.addListener(messages);
     ctx.addEventListener(document, 'fullscreenchange', reparent);
     ctx.addEventListener(document, 'yt-navigate-start', () => mediaChanged());
-    ctx.addEventListener(document, 'yt-navigate-finish', reconcile);
-    ctx.setInterval(reconcile, 150);   // 短时采样不依赖后台 Service Worker 常驻
+    ctx.addEventListener(document, 'yt-navigate-finish', () => { reconcile(); scheduler.wake(); });
+    const scheduler = new ReconcileScheduler(reconcile, () => ({ enabled: settings.enabled,
+      hidden: document.hidden, video: Boolean(boundVideo), playing: Boolean(boundVideo && !boundVideo.paused) }));
+    ctx.addEventListener(document, 'visibilitychange', () => scheduler.wake());
+    ctx.addEventListener(window, 'pageshow', () => scheduler.wake());
+    ctx.addEventListener(window, 'popstate', () => scheduler.wake());
+    ctx.addEventListener(window, 'hashchange', () => scheduler.wake());
+    ctx.addEventListener(window, 'resize', () => scheduler.wake());
+    ctx.addEventListener(document, 'play', () => scheduler.wake(), true);
+    ctx.addEventListener(document, 'pause', () => scheduler.wake(), true);
+    ctx.addEventListener(document, 'loadedmetadata', () => scheduler.wake(), true);
+    // 视频元素增删及时唤醒，字幕文本和普通页面 DOM 变化不触发全页协调
+    const videoObserver = new MutationObserver((records) => {
+      if (!settings.enabled) return;
+      if (records.some((record) => [...record.addedNodes, ...record.removedNodes].some((node) =>
+        node instanceof Element && (node.matches('video') || Boolean(node.querySelector('video')))))) scheduler.wake();
+    });
+    videoObserver.observe(document.body, { childList: true, subtree: true });
     ctx.onInvalidated(() => {
+      scheduler.dispose(); videoObserver.disconnect();
       browser.storage.onChanged.removeListener(changed);
       browser.runtime.onMessage.removeListener(messages);
       bindVideo(null);
@@ -410,9 +469,11 @@ export default defineContentScript({
     });
     const revision = ++settingsRevision;
     const latest = await readSettings();   // CSS 加载期间可能已经开关插件，注册监听后重新读取补齐初始化窗口
+    const latestScope = await readScope();
     if (ctx.isInvalid) return;
-    if (revision === settingsRevision) settings = latest;
+    if (revision === settingsRevision) settings = { ...latest, enabled: latest.enabled && scopeAllows(latestScope, location.href) };
     reconcile();
+    scheduler.wake();
     void refreshProvider();
   },
 });

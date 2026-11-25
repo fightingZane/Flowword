@@ -166,6 +166,7 @@ try {
   await book.getByLabel('写作表达', { exact: true }).check();
   await book.getByRole('button', { name: '保存到单词本' }).click();
   await book.waitForFunction(() => !document.querySelector('.book-editor'));
+  await book.waitForFunction(() => document.querySelectorAll('.book-card').length === 0);   // 等待分类保存后的异步查询完成，而非仅等待编辑器卸载
   assert.equal(await book.locator('.book-card').count(), 0);
   await book.getByLabel('考点筛选').selectOption('写作表达');
   await book.waitForFunction(() => document.querySelectorAll('.book-card').length === 1);

@@ -2,7 +2,7 @@ import type { WordbookEntry } from '../core/types';
 import { allCanonicalEntries, deleteEntries, saveCanonical } from './archive';
 
 export { validateEntry, mergeEntries, BACKUP_LIMITS } from './data-validation';
-export { queryEntries, savedEntryIds, videoSummaries, bookSummary, entryOccurrences, updateOccurrence, batchEntries, deleteEntries, undoDelete, exportBackup, importBackup, validateBackup, reviewDue, gradeReview } from './archive';
+export { queryEntries, savedEntryIds, videoSummaries, bookSummary, entryOccurrences, updateOccurrence, batchEntries, deleteEntries, undoDelete, exportBackup, importBackup, validateBackup, reviewDue, reviewDueCount, gradeReview } from './archive';
 export type { WordbookBackup, ResolvedOccurrence, ReviewCard } from './archive';
 
 // saveEntry 保存value收藏或编辑replaceId旧词条，词条和语境由同一库事务提交

@@ -10,6 +10,9 @@
 
 ## 开发与维护
 
+- [0.10 视频、文字与图片学习](changes/0.10.0.md)
+
+- [0.9.3 准确性、个人反馈与运行效率](changes/0.9.3.md)
 - [0.9 网站范围与查词](changes/0.9.md)
 - [0.8 多后端与CLI接入](changes/0.8.md)
 - [开发和目录说明](DEVELOPMENT.md)
@@ -35,3 +38,5 @@
 - [网页划词翻译待审核方案](plans/web-selection-translation.md)
 
 - [0.7 新版界面与网页划词](changes/0.7.md)
+
+- [0.10.1 阅读界面与图片框选修正](changes/0.10.1.md)

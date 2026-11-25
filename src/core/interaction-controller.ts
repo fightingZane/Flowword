@@ -27,9 +27,33 @@ export class InteractionController {
     return () => { this.listeners.delete(listener); };
   };
 
+  // publish 发布交互快照，phase为阶段，context和error为当前字幕与操作错误
+  // 同一字幕的新译文保留可见提示，新捕获与关闭时清理，提示不替代字幕或播放状态
   private publish(phase: InteractionState['phase'], context = this.state.context, error: string | null = null): void {
-    this.state = { phase, context, error, canResume: this.pausedByUs && Boolean(this.handle?.isCurrent()) };
+    const previous = this.state.context;
+    const sameContext = context === previous || Boolean(context && previous && context.videoKey === previous.videoKey
+      && context.selected.start === previous.selected.start && context.selected.text === previous.selected.text
+      && context.targetTime === previous.targetTime && context.offset === previous.offset);
+    const notice = sameContext && !['CAPTURING', 'ANALYZING', 'IDLE'].includes(phase) ? this.state.notice : undefined;
+    this.state = { phase, context, error, canResume: this.pausedByUs && Boolean(this.handle?.isCurrent()), ...(notice ? { notice } : {}) };
     this.listeners.forEach((listener) => listener());
+  }
+
+  // notify 意为原地提示，message为本地操作说明，不抹掉已捕获原句、译文或暂停归属
+  // 供重听兜底回调使用，绑定this后可直接传函数，空文本清理提示，长度限制防止占满面板
+  notify = (message: string): void => {
+    const notice = message.replace(/\s+/g, ' ').trim().slice(0, 300) || undefined;
+    if (this.state.notice === notice) return;
+    this.state = { ...this.state, notice };
+    this.listeners.forEach((listener) => listener());
+  };
+
+  // releaseReplayControl 放弃重听的暂停归属，message说明未能确认句末的原因
+  // 异常退出时视频仍在播放，保留当前字幕但不能继续显示或使用旧暂停归属
+  releaseReplayControl(message: string): void {
+    this.pausedByUs = false; this.handle = null;
+    this.publish(this.state.phase, this.state.context, this.state.error);
+    this.notify(message);
   }
 
   private cancel(): number {

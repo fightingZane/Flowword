@@ -8,6 +8,14 @@ import { BridgeError, BRIDGE_ENDPOINT, MAX_BODY_BYTES, buildExecArguments, build
   outputSchema, restrictedEnvironment, validateInput, validateOutput } from '../scripts/codex-bridge.mjs';
 
 const PROJECT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+test('句子结构解析使用固定schema和提示词，不允许HTML或额外字段', () => {
+  const input = validateInput({ task: 'analysis', sentence: 'The device improves cooling.', context: [] });
+  assert.deepEqual(outputSchema('analysis').required, ['analysis']);
+  assert.match(buildPrompt(input), /main subject/);
+  assert.deepEqual(validateOutput({ analysis: '主语为设备，谓语为改善，宾语为散热' }, input), { analysis: '主语为设备，谓语为改善，宾语为散热' });
+  assert.throws(() => validateOutput({ analysis: '<b>中文</b>' }, input));
+  assert.throws(() => validateOutput({ analysis: '中文', tools: [] }, input));
+});
 const ORIGIN = 'chrome-extension://' + 'a'.repeat(32);
 const LOOKUP_RESULT = { translation: '形容词，表示有韧性、受挫后能恢复，可用于人、材料和系统', examples: [
   { sentence: 'She remained resilient after the setback.', translation: '遭遇挫折后，她仍表现出韧性' },
@@ -65,6 +73,11 @@ test('真实HTTP只返回安全ChatGPT状态和限于扩展来源的CORS头', as
   const status = await jsonRequest(); assert.equal(status.status, 200); assert.deepEqual(status.value, { ok: true, auth: 'chatgpt' }); assert.equal(status.headers['access-control-allow-origin'], ORIGIN);
   const preflight = await jsonRequest('/translate', { method: 'OPTIONS', headers: { Authorization: '', 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'authorization, content-type' } }); assert.equal(preflight.status, 204);
   const denied = await jsonRequest('/translate', { method: 'OPTIONS', headers: { 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'x-command' } }); assert.equal(denied.status, 403);
+});
+test('桌面应用使用独立来源，仍必须提交正确bearer，不接受近似来源', async () => {
+  const status = await jsonRequest('/status', { headers: { Origin: 'flowword://desktop' } }); assert.equal(status.status, 200); assert.equal(status.headers['access-control-allow-origin'], 'flowword://desktop');
+  assert.equal((await jsonRequest('/status', { headers: { Origin: 'flowword://desktop', Authorization: '' } })).status, 401);
+  assert.equal((await jsonRequest('/status', { headers: { Origin: 'flowword://desktop.attacker' } })).status, 403);
 });
 test('翻译与表达使用固定端点，默认空模型省略，不接受额外命令字段', async () => {
   assert.equal((await jsonRequest('/translate', { body: { sentence: 'A local test.', context: [], task: 'translate', model: '' } })).status, 200);

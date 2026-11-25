@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { browser } from 'wxt/browser';
 import type { WordbookEntry } from '../core/types';
 import { ReviewSession } from './ReviewSession';
+import { RecentLearning } from './RecentLearning';
 import { WordLookup } from './WordLookup';
 
 // quickWordbookQuery 表示快捷词本分页条件，search 是搜索词，offset 是服务器偏移
@@ -18,6 +19,8 @@ export function quickSourceLabel(source: WordbookEntry['contexts'][number]): str
 // QuickWordbook 表示悬浮快捷词本，从后台读取最近收藏并提供搜索和刷新
 // onOpenFull 用于打开完整词本，由父组件控制窗口，不会自行跳转或暂停视频
 export function QuickWordbook({ onOpenFull }: { onOpenFull(): void }) {
+  const [recent, setRecent] = useState(false);
+  const [dueCount, setDueCount] = useState<number>();
   const [entries, setEntries] = useState<WordbookEntry[]>([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
@@ -25,6 +28,7 @@ export function QuickWordbook({ onOpenFull }: { onOpenFull(): void }) {
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
   const [reviewing, setReviewing] = useState(false);
+  useEffect(() => { void browser.runtime.sendMessage({ type: 'FLOWWORD_REVIEW_DUE', query: { limit: 100 } }).then((response) => { if (response?.ok) setDueCount(response.cards?.length || 0); }).catch(() => {}); }, [reviewing]);
   const [lookingUp, setLookingUp] = useState(false);
   const operation = useRef(0);
   // reload 表示刷新收藏，无参数，通过后台消息获取数据并忽略卸载后的旧响应
@@ -49,11 +53,14 @@ export function QuickWordbook({ onOpenFull }: { onOpenFull(): void }) {
     try { const result = await browser.runtime.sendMessage({ type: 'FLOWWORD_REPLAY_SOURCE', source }); if (!result?.ok) throw new Error(result?.error || '来源暂时无法播放'); }
     catch (failure) { setError(failure instanceof Error ? failure.message : '来源打开失败'); }
   }
+  if (recent) return <RecentLearning onClose={() => setRecent(false)} />;
   if (lookingUp) return <WordLookup onClose={() => setLookingUp(false)} />;
   if (reviewing) return <ReviewSession onClose={() => { setReviewing(false); void reload(); }} />;
   const visible = entries;
   return <section className="fw-quick-book" aria-label="悬浮单词本">
     <div className="fw-quick-book-heading"><div><h2>最近收藏</h2><span>按更新时间排序 · 每页 20 条</span></div><button type="button" className="fw-quick-book-refresh" onClick={() => void reload()} disabled={loading}>刷新</button></div>
+    <button type="button" className="fw-quick-book-review" onClick={() => setRecent(true)}>最近学习 · 继续断点</button>
+    {dueCount !== undefined && <p className="fw-quick-book-due">今日待复习 {dueCount === 100 ? '100+' : dueCount} 条</p>}
     <button type="button" className="fw-quick-book-review" onClick={() => setLookingUp(true)}>查单词与词组</button>
     <button type="button" className="fw-quick-book-review" onClick={() => setReviewing(true)}>开始词句复习 · 不调用模型</button>
     <label className="fw-quick-book-search"><span>搜索词句</span><input type="search" aria-label="搜索悬浮单词本" placeholder="词句、译文或来源标题" value={search} onChange={(event) => { setSearch(event.target.value); setOffset(0); }} /></label>

@@ -17,7 +17,13 @@ npm run zip               # 生成 .output/flowword-版本号-chrome.zip
 
 完整回归使用独立浏览器资料和自建字幕夹具。真实服务脚本不在普通单元测试内；执行前阅读脚本，确认将发送的文本和服务。不要用个人视频或真实 Key 替换测试代码中的模拟值。
 
+0.9.3 的 `npm run verify` 包含个人词汇反馈和固定框请求策略回归。性能基线使用 `npm run bench:lookup` 与 `npm run bench:idle`，应单独执行，避免并行测试干扰计时。`npm run bench:model` 默认不联网，只有显式添加 `-- --live` 才会按项目 `.local/benchmark-provider.json` 调用配置的服务，最多20次，可能消耗额度；详见 [0.9.3 修改说明](changes/0.9.3.md)
+
 ## 源码模块
+
+0.10.0 的 dev、build、zip 会自动从锁定依赖复制本地 OCR 引擎、英语数据和许可证到 public/ocr，该目录无需提交 Git，运行时不从 CDN 下载。新增回归命令为 test:hover、test:learning-tools、test:pdf、test:ocr，均已纳入 verify
+
+OCR 浏览器测试在隔离的生产副本中预授予截图权限，真实执行截图、裁剪和本地 WASM；这不等于验证了系统快捷键或真实 activeTab 授权手势。生产清单保留按站可选授权，新增 offscreen 用于本地隐藏识别页
 
 | 目录 | 内容 |
 | --- | --- |
@@ -62,3 +68,5 @@ README 描述当前能力，不把计划写成已完成。CHANGELOG 记录版本
 ## 可选CLI后端
 
 桥接是项目内Node程序，浏览器只提交固定翻译任务，不能传命令或执行路径。凭据仅保存在.local与扩展来源IDB，不参与备份/日志/Git；CLI登录由官方工具自行管理，插件不读取登录文件。服务协议、模型与地址参与缓存身份，切换服务取消旧共享请求；CLI不自动预译、不静默退回其他服务。
+
+0.10.1 构建同时运行prepare-dictionary.mjs，从vendor/ecdict的固定压缩词表生成public/dictionary分片。LICENSE与source.json随包，开发无需联网重新下载；test:dictionary验证本地查询耗时、无模型调用、真实悬浮参考义和非法输入拒绝

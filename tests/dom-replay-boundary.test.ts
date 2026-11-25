@@ -40,3 +40,23 @@ it('目标尚未完整覆盖时无关字幕不能触发已完成暂停', () => {
   const boundary = createDomReplayBoundary({ ...snapshot, selected: { ...snapshot.selected, text: 'The Pro chip' } }, () => text, () => 4);
   expect(boundary()).toBe(false); text = 'Unrelated caption'; expect(boundary()).toBe(false);
 });
+
+it('完整词边界不把understand当成目标stand，避免误进入目标', () => {
+  let text = 'I understand';
+  const boundary = createDomReplayBoundary({ ...snapshot, selected: { ...snapshot.selected, text: 'stand' } }, () => text, () => 4);
+  expect(boundary()).toBe(false); text = 'An unrelated sentence.'; expect(boundary()).toBe(false);
+});
+
+it('无关字幕打断目标顺序后不能跨片段凑出The Pro chip', () => {
+  let text = 'The';
+  const boundary = createDomReplayBoundary({ ...snapshot, selected: { ...snapshot.selected, text: 'The Pro chip' } }, () => text, () => 4);
+  expect(boundary()).toBe(false); text = 'unrelated words'; expect(boundary()).toBe(false);
+  text = 'Pro chip'; expect(boundary()).toBe(false); text = 'Another sentence.'; expect(boundary()).toBe(false);
+});
+
+it('较长真实字幕空白之后丢弃未完成目标前缀，不误拼另一段相同词', () => {
+  let text = 'The'; let time = 4;
+  const boundary = createDomReplayBoundary({ ...snapshot, selected: { ...snapshot.selected, text: 'The Pro chip' } }, () => text, () => time);
+  expect(boundary()).toBe(false); text = ''; time = 4.1; expect(boundary()).toBe(false); time = 4.8; expect(boundary()).toBe(false);
+  text = 'Pro chip'; time = 4.9; expect(boundary()).toBe(false); text = 'Next caption.'; expect(boundary()).toBe(false);
+});

@@ -1,4 +1,5 @@
 import { browser } from 'wxt/browser';
+import { invalidateKnowledgeCache } from './knowledge-cache';
 import type { EntryPatch, EntryQuery, ReviewGrade, SourceKind } from '../core/types';
 import { allEntries, batchEntries, bookSummary, deleteEntries, entryOccurrences, exportBackup, gradeReview, importBackup, queryEntries, reviewDue, savedEntryIds, saveEntry, undoDelete, updateOccurrence } from '../storage/wordbook';
 
@@ -11,6 +12,7 @@ const CONTENT_TYPES = new Set(['FLOWWORD_BOOK_SAVE', 'FLOWWORD_BOOK_LIST', 'FLOW
 // broadcastBookChanged 通知扩展页面和已注入标签页刷新收藏，无参数，只发送无资料的变更事件
 // 查询tab只使用id，不读取URL或新增tabs权限，通知失败不能把已提交保存报告为失败
 async function broadcastBookChanged(): Promise<void> {
+  invalidateKnowledgeCache();   // 数据提交后先失效排序快照，收到通知的新读取不能复用旧掌握状态
   void browser.runtime.sendMessage({ type: 'FLOWWORD_BOOK_CHANGED' }).catch(() => {});
   try {
     const tabs = await browser.tabs.query({});

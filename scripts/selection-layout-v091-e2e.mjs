@@ -6,7 +6,7 @@ const report = { environment: 'production extension; real pointer drag/resize; i
 // log 记录通过的几何交互name，所有拖动均由浏览器原生鼠标事件驱动
 const log = (name) => { report.cases.push(name); console.log('PASS ' + name); };
 // pick 选取自编英文句并通过真实翻译按钮打开卡片，不直接设置React内部状态
-async function pick(page) { await page.locator('flowword-selection-ui').waitFor({ state: 'attached' }); await page.evaluate(() => { const range = document.createRange(); range.selectNodeContents(document.querySelector('#sentence')); getSelection().removeAllRanges(); getSelection().addRange(range); document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true })); }); await page.getByRole('button', { name: '翻译', exact: true }).click(); await page.locator('.fw-selection-translation').waitFor(); }
+async function pick(page) { await page.locator('flowword-selection-ui').waitFor({ state: 'attached' }); await page.evaluate(() => { const range = document.createRange(); range.selectNodeContents(document.querySelector('#sentence')); getSelection().removeAllRanges(); getSelection().addRange(range); document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true })); }); await page.getByRole('button', { name: /^(翻译|翻译当前选区)$/, exact: true }).click(); await page.locator('.fw-selection-translation').waitFor(); }
 // drag 使用鼠标从locator中心按下并移动dx/dy，验证pointer capture与真实拖放
 async function drag(page, locator, dx, dy) { const box = await locator.boundingBox(); await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down(); await page.mouse.move(box.x + box.width / 2 + dx, box.y + box.height / 2 + dy, { steps: 12 }); await page.mouse.up(); }
 try {
@@ -14,7 +14,7 @@ try {
   await run.worker.evaluate(async () => {
     globalThis.fetch = async (_url, init) => new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(JSON.parse(init.body).messages[0].content.includes('Translate ONLY') ? { translation: JSON.parse(JSON.parse(init.body).messages[1].content).current.includes('telephoto') ? '长焦镜头捕捉远处细节' : '均热板改善散热' } : { expressions: [] }) } }] }));
     const request = indexedDB.open('flowword-provider', 1); await new Promise((done, reject) => { request.onupgradeneeded = () => { request.result.createObjectStore('config'); request.result.createObjectStore('cache'); }; request.onsuccess = done; request.onerror = reject; }); const db = request.result;
-    await new Promise((done) => { const tx = db.transaction('config','readwrite'); tx.objectStore('config').put({ mode:'cloud', endpoint:'https://api.mymemory.translated.net/layout',model:'fixture',apiKey:'mock-only',prefetch:false },'provider'); tx.oncomplete=done; }); db.close(); await chrome.storage.local.set({ 'flowword.enabled.v1':true,'flowword.onlineTranslation.v1':true });
+    await new Promise((done) => { const tx = db.transaction('config','readwrite'); tx.objectStore('config').put({ mode:'cloud', endpoint:'https://api.mymemory.translated.net/layout',model:'fixture',apiKey:'mock-only',prefetch:false },'provider'); tx.oncomplete=done; }); db.close(); await chrome.storage.local.set({ 'flowword.enabled.v1':true,'flowword.onlineTranslation.v1':true,'flowword.selection.v1':{enabled:true,autoTranslate:false,fixedAutoTranslate:true,fontSize:16,theme:'dark'} });
   });
   const page = await run.context.newPage(); await page.goto('https://www.youtube.com/layout-fixture'); await pick(page);
   const panel = page.locator('.fw-selection'); const initial = await panel.boundingBox();
@@ -30,7 +30,7 @@ try {
   await page.locator('#second').click({clickCount:3});
   await page.locator('.fw-selection-translation').filter({hasText:'长焦镜头捕捉远处细节'}).waitFor({timeout:5000});
   const changed=await panel.boundingBox(); assert.ok(Math.abs(changed.x-restored.x)<3 && Math.abs(changed.y-restored.y)<3); assert.ok(Math.abs(changed.width-restored.width)<3 && Math.abs(changed.height-restored.height)<3);
-  log('固定仅锁定几何位置，真实重新框选自动更新原文与译文并保持尺寸位置');
+  log('固定自动翻译显式授权后，真实重新框选更新原文与译文并保持几何位置');
 
   await page.setViewportSize({width:375,height:500}); await page.waitForFunction(() => { const box=document.querySelector('flowword-selection-ui')?.shadowRoot?.querySelector('.fw-selection')?.getBoundingClientRect(); return box && box.left>=0 && box.top>=0 && box.right<=375 && box.bottom<=500; });
   log('窄视窗自动限制已保存几何位置，不把卡片留在屏幕外');

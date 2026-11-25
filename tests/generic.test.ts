@@ -102,6 +102,18 @@ describe('通用 HTML5 视频与英文字幕选择', () => {
     const snapshot = subtitles.capture(port.capture(), 0);
     expect(snapshot.selected.text).toBe('Past.'); expect(snapshot.segments.some((item) => item.text === 'Future.')).toBe(true);
   });
+  it('捕获时间使用实际暂停后媒体时间，不沿用较早的视频句柄时间', () => {
+    setTracks(elements[0]!, [track('en', 'captions', 'showing', [cue('Past.', 0, 1.4), cue('Current.', 1.6, 3)])]);
+    const port = new GenericVideoController(); const subtitles = new GenericSubtitleAdapter(port); const handle = port.capture();
+    elements[0]!.currentTime = 2;
+    const value = subtitles.capture(handle, 0); expect(value.selected.text).toBe('Current.'); expect(value.capturedTime).toBe(2); expect(value.targetTime).toBe(2);
+  });
+  it('上一条从完整当前句的句首回退，不能反复返回当前句内部的cue', () => {
+    setTracks(elements[0]!, [track('en', 'captions', 'showing', [cue('Before.', 0, 1), cue('A telephoto', 1, 3), cue('lens captures', 3, 5), cue('objects.', 5, 7)])]);
+    elements[0]!.currentTime = 4;
+    const port = new GenericVideoController(); const subtitles = new GenericSubtitleAdapter(port); const value = assembleSentence(subtitles.capture(port.capture(), 0));
+    expect(value.text).toBe('A telephoto lens captures objects.'); expect(subtitles.previous(value).selected.text).toBe('Before.');
+  });
 });
 
 // snapshot 意为构造捕获快照，segments 是输入字幕，index 指定选中条目，供时间线验证使用
@@ -144,5 +156,12 @@ describe('字幕上下文与已观测重听范围', () => {
   it('相同文字但时间或来源不同不能扩大原句重听范围', () => {
     const current = snapshot([segment('Stable caption.', 1, 1.1, 'youtube-dom')], 0);
     expect(latestObservedRange(current, [segment('Stable caption.', 2, 4, 'youtube-dom'), segment('Stable caption.', 1, 8)])).toEqual({ start: 1, end: 1.1 });
+  });
+  it('native前半句捕获也包含完整后半句范围，前后邻句不复用句内cue', () => {
+    const clips = [segment('Before.', 0, 1), segment('A telephoto', 1, 3), segment('lens captures', 3, 5), segment('objects.', 5, 7), segment('After.', 7, 9), segment('Last.', 9, 11)];
+    const current = snapshot(clips, 1);
+    expect(observedSentenceRange(current)).toEqual({ start: 1, end: 7 });
+    expect(subtitleTimeline(current).map((item) => item.text)).toEqual(['Before.', 'A telephoto lens captures objects.', 'After.']);
+    expect(prefetchItems(current).map((item) => item.sentence)).toEqual(['After.', 'Last.']);
   });
 });
