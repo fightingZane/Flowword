@@ -1,0 +1,57 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- FloWord 原生 Windows 版：WinUI 3（Windows App SDK 1.8，非打包、依赖系统已装的 Windows App Runtime 1.8） -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
+    <RootNamespace>FlowWord</RootNamespace>
+    <AssemblyName>FlowWord</AssemblyName>
+    <Platforms>x64</Platforms>
+    <Platform>x64</Platform>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <UseWinUI>true</UseWinUI>
+    <WindowsPackageType>None</WindowsPackageType>
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <WindowsAppSDKSelfContained>false</WindowsAppSDKSelfContained>
+    <SelfContained>false</SelfContained>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\FlowWord.ico</ApplicationIcon>
+    <Version>0.11.0</Version>
+    <Product>FloWord</Product>
+    <Company>FloWord</Company>
+    <EnableDefaultPageItems>true</EnableDefaultPageItems>
+    <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+    <NoWarn>$(NoWarn);CA1416;CS8618;CS8602;CS8604;CS8600;CS8601;CS8603;CS8625</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="1.8.260803003" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.Foundation" Version="1.8.260803002" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.Runtime" Version="1.8.260921001" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="Assets\**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- 复用的学习引擎与网页界面（npm run desktop:build 生成）、学习浏览器注入脚本、Codex 桥接脚本：构建后原样复制到输出目录，不参与资源索引 -->
+  <Target Name="CopyFloWordWeb" AfterTargets="Build;Publish">
+    <ItemGroup>
+      <FloWordWeb Include="..\..\desktop\dist\**\*" />
+      <FloWordNative Include="..\content\dist\**\*" />
+      <FloWordBridge Include="..\..\scripts\codex-bridge.mjs" />
+    </ItemGroup>
+    <Error Condition="!Exists('..\..\desktop\dist\index.html')" Text="缺少学习引擎网页资源，请先在仓库根目录运行 npm run desktop:build" />
+    <Error Condition="!Exists('..\content\dist\content.js')" Text="缺少学习浏览器注入脚本，请先运行 node windows/content/build.mjs" />
+    <Copy SourceFiles="@(FloWordWeb)" DestinationFiles="@(FloWordWeb->'$(OutDir)web\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(FloWordNative)" DestinationFiles="@(FloWordNative->'$(OutDir)web\native\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(FloWordBridge)" DestinationFolder="$(OutDir)bridge" SkipUnchangedFiles="true" />
+    <Copy Condition="'$(PublishDir)' != '' And '$(_IsPublishing)' == 'true'" SourceFiles="@(FloWordWeb)" DestinationFiles="@(FloWordWeb->'$(PublishDir)web\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+    <Copy Condition="'$(PublishDir)' != '' And '$(_IsPublishing)' == 'true'" SourceFiles="@(FloWordNative)" DestinationFiles="@(FloWordNative->'$(PublishDir)web\native\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+    <Copy Condition="'$(PublishDir)' != '' And '$(_IsPublishing)' == 'true'" SourceFiles="@(FloWordBridge)" DestinationFolder="$(PublishDir)bridge" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

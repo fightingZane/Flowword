@@ -36,9 +36,18 @@ public/ocr/
 /desktop/release/
 /desktop/FlowWordData/
 /desktop/content-preload.cjs
+/desktop/ocr-text.cjs
 
 
 # 宣传视频大体积音视频与渲染帧不提交到源码仓
 /promo-video/*.mp4
 /promo-video/assets/*.wav
 /promo-video/preview/
+
+# 原生 Windows 版构建产物
+/windows/FlowWord/bin/
+/windows/FlowWord/obj/
+/windows/content/dist/
+/windows/publish/
+/windows/build.log
+/windows/.vs/
