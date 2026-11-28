@@ -87,9 +87,28 @@ internal sealed class MainWindow : Window
         nav.Content = body;
         Grid.SetRow(nav, 1); root.Children.Add(nav);
         Content = root; App.Trace("main: content set");
+        // 最小化/最大化/关闭按钮由系统绘制，默认跟 Windows 明暗走；应用主题与系统不同时会出现深底黑图标，这里按界面实际主题上色
+        ApplyCaptionTheme(root);
+        root.ActualThemeChanged += (_, _) => ApplyCaptionTheme(root);
 
         AppWindow.Closing += (_, args) => { if (quitting) return; args.Cancel = true; HideToTray(); };
         Open("home"); App.Trace("main: home opened");
+    }
+
+    // ApplyCaptionTheme 按 root 的实际主题给标题栏按钮配色，取 WinUI 的 TextFillColor / SubtleFillColor 同值，关闭按钮悬停红色由系统处理
+    private void ApplyCaptionTheme(FrameworkElement root)
+    {
+        var dark = root.ActualTheme == ElementTheme.Dark;
+        static Windows.UI.Color Argb(byte a, byte r, byte g, byte b) => Windows.UI.Color.FromArgb(a, r, g, b);
+        var ink = dark ? Argb(0xFF, 0xFF, 0xFF, 0xFF) : Argb(0xE4, 0x00, 0x00, 0x00);
+        var bar = AppWindow.TitleBar;
+        bar.ButtonBackgroundColor = bar.ButtonInactiveBackgroundColor = Argb(0, 0, 0, 0);
+        bar.ButtonForegroundColor = bar.ButtonHoverForegroundColor = ink;
+        bar.ButtonHoverBackgroundColor = dark ? Argb(0x0F, 0xFF, 0xFF, 0xFF) : Argb(0x09, 0x00, 0x00, 0x00);
+        bar.ButtonPressedBackgroundColor = dark ? Argb(0x0A, 0xFF, 0xFF, 0xFF) : Argb(0x06, 0x00, 0x00, 0x00);
+        bar.ButtonPressedForegroundColor = dark ? Argb(0xC5, 0xFF, 0xFF, 0xFF) : Argb(0x9E, 0x00, 0x00, 0x00);
+        bar.ButtonInactiveForegroundColor = dark ? Argb(0x5D, 0xFF, 0xFF, 0xFF) : Argb(0x5C, 0x00, 0x00, 0x00);
+        Win32.DarkFrame(hwnd, dark);
     }
 
     private void AddHeader(string text)

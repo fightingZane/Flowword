@@ -238,7 +238,7 @@ internal sealed class SubtitleController
                 {
                     case "menu": App.Ball?.ShowQuickMenu(); return;
                     case "hint": App.Host.Balloon(Brand.Name, "当前窗口没有检测到视频；可按快捷键框选，或打开视频后再试。"); return;
-                    default: await App.Capture.Start(); return;
+                    default: if (App.Ball is { } ball) await ball.Capture(); else await App.Capture.Start(); return;
                 }
             }
         }

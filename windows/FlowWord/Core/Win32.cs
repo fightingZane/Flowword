@@ -239,6 +239,13 @@ internal static partial class Win32
         DwmSetWindowAttribute(hwnd, 33, ref preference, sizeof(int));
     }
 
+    // DarkFrame 让窗口边框、阴影与系统菜单按 dark 切换深浅，跟应用主题一致而不是跟 Windows 设置
+    public static void DarkFrame(IntPtr hwnd, bool dark)
+    {
+        int value = dark ? 1 : 0;   // DWMWA_USE_IMMERSIVE_DARK_MODE
+        DwmSetWindowAttribute(hwnd, 20, ref value, sizeof(int));
+    }
+
     // HideFromAltTab 让工具窗口不出现在任务栏和 Alt+Tab
     public static void ToolWindow(IntPtr hwnd)
     {

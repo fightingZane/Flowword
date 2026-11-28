@@ -21,7 +21,7 @@ internal sealed class BallWindow
     private readonly DispatcherQueueTimer busyTimer;
     private readonly DispatcherQueueTimer hoverTimer;
     private readonly DispatcherQueueTimer actionTimer;
-    private bool captureAction, checkingAction;
+    private bool captureAction, checkingAction, capturing;
     private BallHint? hint;
 
     private Win32.POINT pressedAt;
@@ -107,6 +107,7 @@ internal sealed class BallWindow
         actionTimer.Tick += (_, _) => _ = RefreshAction();
         actionTimer.Start();
         InputWatcher.Foreground += window => { if (Visible) { Win32.SetTopmost(hwnd); _ = RefreshAction(); } };
+        App.Capture.Closed += () => dispatcher.TryEnqueue(EndCapture);
     }
 
     // Place 按保存的位置或默认位置（主屏右侧偏下）显示悬浮球
@@ -170,6 +171,22 @@ internal sealed class BallWindow
         else Win32.ShowWindow(hwnd, Win32.SW_HIDE);
     }
 
+    // Capture 从悬浮球进入框选：框选层打开期间球显示四角框选图标，框选结束（完成或取消）后恢复 FW 标志
+    internal async Task Capture()
+    {
+        capturing = true;
+        Render();
+        try { await App.Capture.Start(); }
+        finally { if (!App.Capture.IsOpen) EndCapture(); }
+    }
+
+    private void EndCapture()
+    {
+        if (!capturing || disposed) return;
+        capturing = false;
+        Render();
+    }
+
     // SetState 切换外观：idle 显示 A4 矢量标志，busy 显示加载弧，paused 显示播放图标（再点继续）
     public void SetState(string state)
     {
@@ -225,7 +242,7 @@ internal sealed class BallWindow
         return "点一下：暂停并翻译这一句字幕";
     }
 
-    // RefreshAction 根据窗口状态切换框选图标；悬浮球忙或暂停时保留当前状态
+    // RefreshAction 记下前台窗口有没有视频，只用于悬停提示预告点击动作；图标平常保持 FW 标志
     private async Task RefreshAction()
     {
         if (checkingAction || !Visible || State != "idle") return;
@@ -233,9 +250,7 @@ internal sealed class BallWindow
         try
         {
             var value = await SubtitleController.UseCaptureAction();
-            if (disposed || value == captureAction) return;
-            captureAction = value;
-            Render();
+            if (!disposed) captureAction = value;
         }
         catch (Exception error) { App.Log(error); }
         finally { checkingAction = false; }
@@ -391,7 +406,7 @@ internal sealed class BallWindow
         switch (choice)
         {
             case 1: await App.Subtitles.Toggle(); break;
-            case 2: await App.Capture.Start(); break;
+            case 2: await Capture(); break;
             case 3: await GlobalText.Set("selection", !GlobalText.SelectionOn); App.Host.Balloon(GlobalText.SelectionOn ? "划词翻译已开启" : "划词翻译已关闭", GlobalText.SelectionOn ? "在任何程序里选中英文，松手处会出现翻译按钮。" : "可以随时在悬浮球菜单里重新开启。"); break;
             case 4: await GlobalText.Set("hover", GlobalText.HoverMode == "off" ? "plain" : "off"); App.Host.Balloon(GlobalText.HoverMode == "off" ? "悬浮查词已关闭" : "悬浮查词已开启", GlobalText.HoverMode == "off" ? "可以随时在悬浮球菜单里重新开启。" : "鼠标在英文单词上停一下就会显示释义。"); break;
             case 5: await App.Subtitles.PickRegionFromMenu(); break;
@@ -481,7 +496,7 @@ internal sealed class BallWindow
 
         int ss = fast ? 2 : 4;
         double invSS = 1.0 / (ss * ss);
-        var state = State == "idle" && captureAction && SubtitleController.NoVideoAction == "capture" ? "capture" : State;
+        var state = State == "idle" && capturing ? "capture" : State;
         var spin = busyAngle;
 
         for (int y = 0; y < h; y++)
@@ -539,10 +554,8 @@ internal sealed class BallWindow
                             var gy = oy - glyphDy;
                             if (state == "capture")
                             {
-                                var ax = Math.Abs(gx);
-                                var ay = Math.Abs(gy);
-                                if (ax is > 8 and < 11 && ay is > 4 and < 11 || ay is > 8 and < 11 && ax is > 4 and < 11)
-                                    r = g = b = 255.0;
+                                // 四角取景框：以球心 (16,16) 为原点对称，外角距中心 8.6 单位，留在球面内侧不贴边
+                                if (HitCapture(gx, gy)) r = g = b = 255.0;
                             }
                             else if (state == "idle")
                             {
@@ -641,6 +654,13 @@ internal sealed class BallWindow
             if (((yi > py) != (yj > py)) && (px < (xj - xi) * (py - yi) / (yj - yi) + xi)) inside = !inside;
         }
         return inside;
+    }
+
+    private static bool HitCapture(double px, double py)
+    {
+        var ax = Math.Abs(px - 16.0);
+        var ay = Math.Abs(py - 16.0);
+        return ax is > 6.0 and < 8.6 && ay is > 3.2 and < 8.6 || ay is > 6.0 and < 8.6 && ax is > 3.2 and < 8.6;
     }
 
     private static bool HitPlay(double px, double py)

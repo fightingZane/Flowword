@@ -25,8 +25,20 @@ internal sealed class CaptureController
     private bool busy;
     public string LastTiming { get; private set; } = "";
 
+    // IsOpen 框选层正在显示；Closed 在框选层隐藏（完成、取消或交接给结果卡）时触发
+    public bool IsOpen => overlay?.IsOpen == true;
+    public event Action? Closed;
+
     // Prewarm 启动后先建好隐藏的框选层，按键时不用再创建窗口
-    public void Prewarm() { overlay ??= new CaptureOverlay(); }
+    public void Prewarm() => Ensure();
+
+    [System.Diagnostics.CodeAnalysis.MemberNotNull(nameof(overlay))]
+    private void Ensure()
+    {
+        if (overlay is not null) return;
+        overlay = new CaptureOverlay();
+        overlay.Hidden += () => Closed?.Invoke();
+    }
 
     // Start 开始一次框选；hideMain 为真时先收起主窗口（从主窗口按钮触发时主窗口通常挡在前面）
     public async Task Start(bool hideMain = false)
@@ -40,7 +52,7 @@ internal sealed class CaptureController
             var (bounds, _, scale) = Win32.CursorMonitor();
             var shot = ScreenCapture.CaptureMonitor(bounds, scale);
             var grabbed = watch.ElapsedMilliseconds;
-            overlay ??= new CaptureOverlay();
+            Ensure();
             await overlay.Present(shot, App.Settings.Get("desktopCapture")?["confirm"]?.ToString() == "enter", DesktopLearningSource.FromWindow(Win32.GetForegroundWindow(), "capture"));
             LastTiming = $"截屏 {grabbed} ms，显示框选层 {watch.ElapsedMilliseconds} ms";
         }
@@ -61,7 +73,7 @@ internal sealed class CaptureController
         {
             var (bounds, _, scale) = at is { } point ? Win32.MonitorAt(point) : Win32.CursorMonitor();
             var shot = ScreenCapture.CaptureMonitor(bounds, scale);
-            overlay ??= new CaptureOverlay();
+            Ensure();
             return await overlay.Pick(shot, hint) is { } area ? (shot, area) : null;
         }
         finally { busy = false; }
@@ -73,7 +85,7 @@ internal sealed class CaptureController
         var watch = Stopwatch.StartNew();
         var (bounds, _, scale) = Win32.MonitorAt(new Win32.POINT { X = x + width / 2, Y = y + height / 2 });
         var shot = ScreenCapture.CaptureMonitor(bounds, scale); var grabbed = watch.ElapsedMilliseconds;
-        overlay ??= new CaptureOverlay(); await overlay.Present(shot, false); var shown = watch.ElapsedMilliseconds;
+        Ensure(); await overlay.Present(shot, false); var shown = watch.ElapsedMilliseconds;
         var geometry = overlay.TestGeometry();
         var card = await overlay.FinishPhysical(x - bounds.Left, y - bounds.Top, width, height); var handed = watch.ElapsedMilliseconds;
         if (card is null) return new System.Text.Json.Nodes.JsonObject { ["ok"] = false, ["error"] = "结果卡未创建" };
@@ -87,7 +99,7 @@ internal sealed class CaptureController
         var (bounds, _, scale) = Win32.MonitorAt(new Win32.POINT { X = x, Y = y });
         var width = bounds.Right - bounds.Left;
         var height = bounds.Bottom - bounds.Top;
-        overlay ??= new CaptureOverlay();
+        Ensure();
         try
         {
             await overlay.Present(new ScreenShot(new byte[checked(width * height * 4)], width, height, bounds, scale), false);
@@ -124,6 +136,7 @@ internal sealed class CaptureOverlay : Window
     private string? pickHint;
     private IntPtr hwnd;
     public bool IsOpen { get; private set; }
+    public event Action? Hidden;
 
     public CaptureOverlay()
     {
@@ -275,6 +288,7 @@ internal sealed class CaptureOverlay : Window
         IsOpen = false; AppWindow.Hide();
         if (surface.XamlRoot is { } root) root.Changed -= OnRootChanged;
         picking?.TrySetResult(null); picking = null; pickHint = null; frozen.Source = null; loupeImage.Source = null; source?.Dispose(); source = null; shot = null;
+        Hidden?.Invoke();
     }
 
     private void OnKey(object sender, KeyRoutedEventArgs args)
