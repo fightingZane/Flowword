@@ -222,7 +222,7 @@ export function DesktopHome() {
 
   return (
     <div className="dk-app fw-app" data-theme="auto">
-      <header className="dk-titlebar"><span className="fw-mini-mark"><FlowMark size={17} /></span><span>FlowWord</span></header>
+      <header className="dk-titlebar"><span className="fw-mini-mark"><FlowMark size={17} /></span><span>FloWord</span></header>
       <nav className="dk-nav" aria-label="主要功能">
         <button type="button" aria-current="page"><Icon name="home" /><span>主页</span></button>
         <button type="button" onClick={() => open('wordbook')}><Icon name="book" /><span>单词本与复习</span></button>

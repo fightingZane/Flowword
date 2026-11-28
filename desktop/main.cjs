@@ -2,22 +2,27 @@ const { app, BrowserWindow, ipcMain, globalShortcut, screen, desktopCapturer, Tr
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const root = __dirname;
+const { mergeOcrLines } = require('./ocr-text.cjs');
 const data = process.env.FLOWWORD_DESKTOP_DATA || path.join(process.env.PORTABLE_EXECUTABLE_DIR || path.resolve(root, '../.local'), 'FlowWordData');
 app.setPath('userData', data);
 let settings = {}; let queue = Promise.resolve(); let ball; let panel; let tray; let overlay; let lastRecognition = ''; let currentScreenshot = '';
 let recognitionPending = false;
 let captureBusy = false; let quitting = false;
+let overlayLoaded; let overlayShown = false; let overlayReady; let hiddenForCapture = []; let spareCard; let pendingCard; let ocrStarting;
+const cardState = new Map(); let screenSources = new Map(); let lastGrabError = '';
+globalThis.flowwordCaptureTiming = {};
 const windows = new Set();
 const singletons = new Map();
 const pages = new Set(); const pendingRpc = new Map(); const replaySources = new Map(); let service; let rpcSequence = 0;
 const windowIcon = path.join(root, 'dist/icons/256.png');
 const WINDOW_PRESETS = {
-  home: { width: 1080, height: 760, minWidth: 720, minHeight: 560, title: 'FlowWord · 桌面学习' },
-  settings: { width: 1080, height: 780, minWidth: 720, minHeight: 580, title: 'FlowWord · 桌面设置' },
-  wordbook: { width: 1200, height: 820, minWidth: 780, minHeight: 580, title: 'FlowWord · 单词本与复习' },
-  pdf: { width: 1120, height: 820, minWidth: 720, minHeight: 560, title: 'FlowWord · 本地 PDF 阅读' },
+  home: { width: 1080, height: 760, minWidth: 720, minHeight: 560, title: 'FloWord · 桌面学习' },
+  settings: { width: 1080, height: 780, minWidth: 720, minHeight: 580, title: 'FloWord · 桌面设置' },
+  wordbook: { width: 1200, height: 820, minWidth: 780, minHeight: 580, title: 'FloWord · 单词本与复习' },
+  pdf: { width: 1120, height: 820, minWidth: 720, minHeight: 560, title: 'FloWord · 本地 PDF 阅读' },
   capture: { backgroundColor: '#000000' },
   ball: { width: 68, height: 68 },
+  card: { width: 412, height: 672 },
 };
 // micaSupported 判断系统是否支持云母窗口材质，无参数，Windows 11 22H2 起可用，其他系统使用纯色背景
 const micaSupported = process.platform === 'win32' && Number(require('node:os').release().split('.')[2]) >= 22621;
@@ -51,6 +56,17 @@ function disposeOcrWorker() {
   clearTimeout(ocrIdleTimer); ocrIdleTimer = undefined;
   const worker = ocrWorker; ocrWorker = undefined;
   return worker ? worker.terminate().catch(() => {}) : Promise.resolve();
+}
+// ensureOcrWorker 准备常驻的本机OCR工作线程，无参数，框选层出现后预热，用户框选期间完成加载
+function ensureOcrWorker() {
+  if (ocrWorker) return Promise.resolve(ocrWorker);
+  ocrStarting ??= (async () => {
+    const { createWorker } = require('tesseract.js');
+    const worker = await createWorker('eng', 1, { langPath: path.join(root, 'dist/ocr'), cachePath: data, gzip: true });
+    if (quitting) { await worker.terminate().catch(() => {}); throw new Error('软件正在退出'); }
+    ocrWorker = worker; scheduleOcrIdle(); return worker;
+  })().finally(() => { ocrStarting = undefined; });
+  return ocrStarting;
 }
 // scheduleOcrIdle 空闲90秒后自动释放OCR工作线程，平衡连续识别延迟与内存占用
 function scheduleOcrIdle() {
@@ -146,7 +162,7 @@ async function registerShortcut(value) {
     else if(activeLearningWindow && !activeLearningWindow.isDestroyed()) activeLearningWindow.webContents.send('flowword:event',{message:{type:'FLOWWORD_COMMAND',command:action}});
     else {showPanel();notify({error:'请先在软件内打开学习视频'});}
   })) throw new Error('快捷键已被占用，请换一个组合');
-  if (previous) globalShortcut.unregister(previous);
+  if (previous && previous !== shortcut) globalShortcut.unregister(previous);
   settings.desktopShortcuts = {...settings.desktopShortcuts,[action]:shortcut}; if(action==='capture')settings.shortcut=shortcut;
   await persist(); return { shortcut };
 }
@@ -158,29 +174,175 @@ function notify(event) {
   if (event.storage) { const filtered = pickContentStorage(event.storage); if (Object.keys(filtered).length) pageEvent.storage = filtered; }
   if (Object.keys(pageEvent).length) for (const win of pages) if (!win.isDestroyed()) win.webContents.send('flowword:event', pageEvent);
 }
-// capture 冻结鼠标所在屏幕并打开框选层，无参数，图片只在本机处理
+// 悬浮球：ballHome 是球本身在屏幕上的位置；展开菜单时窗口变大，球的屏幕位置保持不动
+const BALL = 68; const BALL_MENU = { width: 204, height: 292 };
+let ballHome; let ballExpanded = false; let ballAnimation;
+// ballSettings 读取悬浮球偏好，locked 锁定位置，snap 松手吸附左右屏幕边缘（默认开启）
+function ballSettings() { const value = settings.desktopBall || {}; return { locked: value.locked === true, snap: value.snap !== false }; }
+// clampBall 把球的位置 point 限制在所在显示器工作区内，保证整个球可见
+function clampBall(point) { const work = screen.getDisplayNearestPoint({ x: Math.round(point.x + BALL / 2), y: Math.round(point.y + BALL / 2) }).workArea; return { x: Math.round(Math.max(work.x, Math.min(work.x + work.width - BALL, point.x))), y: Math.round(Math.max(work.y, Math.min(work.y + work.height - BALL, point.y))) }; }
+// persistBall 保存球的位置，稍后写盘，拖动过程中不反复写文件
+let ballSaveTimer; function persistBall() { clearTimeout(ballSaveTimer); ballSaveTimer = setTimeout(() => { if (ballHome) { settings.desktopBallPosition = { ...ballHome }; void persist().catch(() => {}); } }, 250); }
+// animateBall 用弹性曲线把球移动到 target，220ms，系统关闭动画效果时直接到位
+function animateBall(target) {
+  clearInterval(ballAnimation); const [fromX, fromY] = ball.getPosition(); const started = Date.now(); const duration = 240;
+  const reduce = !systemPreferences.getAnimationSettings?.().shouldRenderRichAnimation;
+  if (reduce) { ball.setBounds({ x: target.x, y: target.y, width: BALL, height: BALL }); return; }
+  ballAnimation = setInterval(() => {
+    if (!ball || ball.isDestroyed()) { clearInterval(ballAnimation); return; }
+    const t = Math.min(1, (Date.now() - started) / duration); const c = 1.4; const eased = 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2);
+    ball.setBounds({ x: Math.round(fromX + (target.x - fromX) * eased), y: Math.round(fromY + (target.y - fromY) * eased), width: BALL, height: BALL });
+    if (t >= 1) clearInterval(ballAnimation);
+  }, 16);
+}
+// expandBall 展开或收起悬浮球菜单，open 为真时窗口向空间更大的一侧加宽，返回菜单方向与球在窗口内的偏移
+function expandBall(open) {
+  if (!ball || ball.isDestroyed()) return;
+  clearInterval(ballAnimation);
+  if (!ballHome) { const [x, y] = ball.getPosition(); ballHome = { x, y }; }
+  if (!open) { if (ballExpanded) { ballExpanded = false; ball.setBounds({ x: ballHome.x, y: ballHome.y, width: BALL, height: BALL }); } return { expanded: false }; }
+  const work = screen.getDisplayNearestPoint({ x: ballHome.x + BALL / 2, y: ballHome.y + BALL / 2 }).workArea;
+  const side = ballHome.x + BALL / 2 > work.x + work.width / 2 ? 'left' : 'right';
+  const height = Math.max(BALL, BALL_MENU.height); const y = Math.max(work.y, Math.min(work.y + work.height - height, ballHome.y));
+  const x = side === 'left' ? ballHome.x - BALL_MENU.width : ballHome.x;
+  const bounds = { x, y, width: BALL + BALL_MENU.width, height };
+  ballExpanded = true; ball.setBounds(bounds); ball.setBounds(bounds);
+  return { expanded: true, side, offset: ballHome.y - y };
+}
+// ensureOverlay 预建隐藏的框选窗口，无参数，按键时只换截图再显示，省去每次新建窗口和加载界面
+function ensureOverlay() {
+  if (overlay && !overlay.isDestroyed()) return overlayLoaded;
+  const win = createWindow('capture', { show: false, frame: false, alwaysOnTop: true, skipTaskbar: true, resizable: false, minimizable: false, maximizable: false, fullscreenable: false, hasShadow: false });
+  overlay = win; win.setAlwaysOnTop(true, 'screen-saver'); win.webContents.setBackgroundThrottling(false);   // 隐藏时也照常出帧，取帧与解码不被节流
+  overlayLoaded = new Promise((resolve) => win.webContents.once('did-finish-load', resolve));
+  win.on('closed', () => { if (overlay !== win) return; overlay = undefined; overlayLoaded = undefined; if (overlayShown) { overlayShown = false; currentScreenshot = ''; restoreHidden(); } });
+  return overlayLoaded;
+}
+// restoreHidden 恢复框选前临时隐藏的自有窗口，无参数，软件退出时不重新显示界面
+function restoreHidden() {
+  const list = hiddenForCapture; hiddenForCapture = [];
+  if (!quitting) list.forEach((win) => { if (!win.isDestroyed()) win.showInactive(); });
+}
+// hideOverlay 收起框选层并清掉截图，无参数，窗口留作下次复用，截图不写入磁盘
+function hideOverlay() {
+  if (overlay && !overlay.isDestroyed()) { overlay.hide(); overlay.webContents.send('flowword:event', { screenshot: '' }); }
+  overlayShown = false; currentScreenshot = ''; pendingCard = undefined; restoreHidden();
+}
+// refreshScreenSources 缓存每块屏幕的采集源编号，无参数；枚举很慢，所以只在启动和显示器变化时做，按键时直接取帧
+async function refreshScreenSources() {
+  try { const displays = screen.getAllDisplays(); const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } }); screenSources = new Map(sources.map((source, index) => [source.display_id || String(displays[index]?.id ?? ''), source.id])); }
+  catch { screenSources = new Map(); }
+}
+// capture 冻结鼠标所在屏幕并显示框选层，无参数，图片只在本机处理，耗时写入 flowwordCaptureTiming 供自检
 async function capture() {
   if (settings['flowword.image.settings.v1']?.enabled === false) throw new Error('请先启用图片框选翻译');
-  if (captureBusy || overlay && !overlay.isDestroyed()) return;
-  captureBusy = true;
-  const hidden = [...windows].filter((win)=>!win.isDestroyed()&&win.isVisible()); hidden.forEach((win)=>win.hide());
-  // restore 恢复本次临时隐藏的自有窗口，无参数，软件退出时不重新创建界面
-  const restore = () => {if(!quitting)hidden.forEach((win)=>{if(!win.isDestroyed())win.showInactive();});};
+  if (captureBusy || overlayShown) return;
+  captureBusy = true; const started = Date.now(); globalThis.flowwordCaptureTiming = {};
+  const loaded = ensureOverlay();
+  hiddenForCapture = [...windows].filter((win) => !win.isDestroyed() && win.isVisible() && win !== overlay); hiddenForCapture.forEach((win) => win.hide());
   try {
-  await new Promise((resolve)=>setTimeout(resolve,80));
-  const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
-  const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: Math.round(display.size.width * display.scaleFactor), height: Math.round(display.size.height * display.scaleFactor) } });
-  const displays = screen.getAllDisplays();
-  const displayIndex = displays.findIndex((item) => item.id === display.id);
-  const source = sources.find((item) => item.display_id === String(display.id))
-    || (displayIndex >= 0 && sources[displayIndex] && !sources[displayIndex].thumbnail.isEmpty() ? sources[displayIndex] : undefined)
-    || (sources.length === 1 ? sources[0] : undefined);
-  if (!source || source.thumbnail.isEmpty()) throw new Error('没有取得当前屏幕，请检查系统截图权限');
-  currentScreenshot = source.thumbnail.toDataURL();
-  overlay = createWindow('capture', { ...display.bounds, frame: false, alwaysOnTop: true, skipTaskbar: true, resizable: false });
-  overlay.webContents.once('did-finish-load', () => overlay?.webContents.send('flowword:event', { screenshot: currentScreenshot }));
-  overlay.on('closed', () => { overlay = undefined; currentScreenshot = ''; restore(); });
-  } catch(error) {restore();throw error;} finally {captureBusy=false;}
+    if (hiddenForCapture.length) await new Promise((resolve) => setTimeout(resolve, 60));
+    const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+    const physical = { width: Math.round(display.size.width * display.scaleFactor), height: Math.round(display.size.height * display.scaleFactor) };
+    const confirm = settings.desktopCapture?.confirm === 'enter' ? 'enter' : 'release';
+    const sourceId = screenSources.get(String(display.id));
+    await loaded;
+    if (!overlay || overlay.isDestroyed()) throw new Error('框选窗口未就绪，请重试');
+    overlay.setBounds(display.bounds);
+    // 快路径：框选层用缓存的屏幕源直接取一帧，失败时退回系统缩略图
+    let grabbedFast = false;
+    if (sourceId) {
+      const ready = new Promise((resolve) => { overlayReady = resolve; setTimeout(() => resolve(false), 1500); });
+      overlay.webContents.send('flowword:event', { grab: { id: sourceId, ...physical }, capture: { confirm } });
+      const asked = Date.now(); const answer = await ready; grabbedFast = answer === true; overlayReady = undefined; globalThis.flowwordCaptureTiming = { askedMs: asked - started, readyMs: Date.now() - started, fast: answer === true ? 'ok' : answer === false ? 'failed' : 'timeout', fastError: lastGrabError };
+      if (!grabbedFast) void refreshScreenSources();
+    }
+    if (grabbedFast) {
+      overlay.show(); overlay.moveTop(); overlay.focus(); overlayShown = true;
+      globalThis.flowwordCaptureTiming = { ...globalThis.flowwordCaptureTiming, method: 'frame', shownMs: Date.now() - started };
+      setTimeout(() => void ensureOcrWorker().catch(() => {}), 120);
+      return;
+    }
+    const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: physical });
+    const displays = screen.getAllDisplays();
+    const displayIndex = displays.findIndex((item) => item.id === display.id);
+    const source = sources.find((item) => item.display_id === String(display.id))
+      || (displayIndex >= 0 && sources[displayIndex] && !sources[displayIndex].thumbnail.isEmpty() ? sources[displayIndex] : undefined)
+      || (sources.length === 1 ? sources[0] : undefined);
+    if (!source || source.thumbnail.isEmpty()) throw new Error('没有取得当前屏幕，请检查系统截图权限');
+    const grabbed = Date.now();
+    currentScreenshot = 'data:image/jpeg;base64,' + source.thumbnail.toJPEG(94).toString('base64');
+    const ready = new Promise((resolve) => { overlayReady = resolve; setTimeout(resolve, 600); });
+    overlay.webContents.send('flowword:event', { screenshot: currentScreenshot, capture: { confirm } });
+    await ready; overlayReady = undefined;
+    overlay.show(); overlay.moveTop(); overlay.focus(); overlayShown = true;
+    globalThis.flowwordCaptureTiming = { method: 'thumbnail', grabMs: grabbed - started, shownMs: Date.now() - started };
+    setTimeout(() => void ensureOcrWorker().catch(() => {}), 120);
+  } catch (error) { restoreHidden(); throw error; } finally { captureBusy = false; }
+}
+// createSpareCard 预建一张隐藏的结果卡窗口，无参数，框选完成时直接复用，免去等待界面加载
+function createSpareCard() {
+  if (quitting || spareCard && !spareCard.isDestroyed()) return;
+  const win = createWindow('card', { show: false, frame: false, transparent: true, backgroundColor: '#00000000', alwaysOnTop: true, skipTaskbar: true, resizable: true, minimizable: false, maximizable: false, fullscreenable: false, hasShadow: false });
+  const state = { pinned: false, open: false, maxHeight: 672, loaded: new Promise((resolve) => win.webContents.once('did-finish-load', resolve)) };
+  cardState.set(win, state); spareCard = win;
+  win.on('blur', () => { if (state.open && !state.pinned && !win.isDestroyed()) win.close(); });
+  win.on('closed', () => { cardState.delete(win); if (spareCard === win) spareCard = undefined; if (pendingCard === win) pendingCard = undefined; });
+}
+// openCard 按框选层算好的位置摆放结果卡，value 含裁剪图片、卡片矩形与图片区域，坐标为框选层内像素
+async function openCard(value) {
+  const finite = (item) => item && ['x', 'y', 'width', 'height'].every((key) => Number.isFinite(item[key]));
+  if (typeof value?.image !== 'string' || !value.image.startsWith('data:image/png;base64,') || value.image.length > 30000000 || !finite(value.card) || !finite(value.imageBox) || !Number.isFinite(value.margin)) throw new Error('框选结果无效');
+  for (const [win, state] of cardState) if (win !== spareCard && state.open && !state.pinned && !win.isDestroyed()) win.close();
+  if (!spareCard || spareCard.isDestroyed()) createSpareCard();
+  const win = spareCard; spareCard = undefined; const state = cardState.get(win);
+  await state.loaded;
+  if (win.isDestroyed()) throw new Error('结果卡未就绪，请重试');
+  const origin = overlay && !overlay.isDestroyed() ? overlay.getBounds() : screen.getPrimaryDisplay().bounds;
+  const margin = Math.max(0, Math.min(40, Math.round(value.margin)));
+  state.maxHeight = Math.round(value.card.height + margin * 2); state.open = true;
+  const bounds = { x: Math.round(origin.x + value.card.x - margin), y: Math.round(origin.y + value.card.y - margin), width: Math.round(value.card.width + margin * 2), height: state.maxHeight };
+  win.setBounds(bounds); win.setBounds(bounds);   // 跨缩放比例不同的显示器时第一次会按旧比例换算尺寸，再设一次纠正
+  const ready = new Promise((resolve) => { state.ready = resolve; setTimeout(resolve, 700); });
+  win.webContents.send('flowword:event', { card: { image: value.image, imageBox: value.imageBox, margin, width: value.card.width, maxHeight: value.card.height } });
+  await ready; state.ready = undefined; pendingCard = win;
+  setTimeout(createSpareCard, 1500);
+  return { ok: true };
+}
+// handoffCard 框选层飞行动画结束时显示结果卡并收起框选层，无参数，两者图片位置一致所以看不出切换
+function handoffCard() {
+  const win = pendingCard; pendingCard = undefined;
+  if (!win || win.isDestroyed()) { hideOverlay(); return { ok: false }; }
+  win.setAlwaysOnTop(true, 'screen-saver'); win.show(); win.focus();
+  hideOverlay();
+  win.webContents.send('flowword:event', { cardShow: true });
+  return { ok: true };
+}
+// recognizeImage 用本机OCR识别value截图，win为调用窗口，merge时合并成自然段，toHome时回填主面板
+async function recognizeImage(value, win, { merge = false, toHome = true } = {}) {
+  if (typeof value !== 'string' || !value.startsWith('data:image/png;base64,') || value.length > 30000000) throw new Error('截图数据无效');
+  if (ocrBusy) throw new Error('本地OCR正在处理上一张图片');
+  ocrBusy = true; clearTimeout(ocrIdleTimer);
+  let cancelled = false;
+  // closed 标记所属窗口已离开，无参数，避免取消后仍弹出识别结果并立即终止计算
+  const closed = () => { cancelled = true; void disposeOcrWorker(); }; win.once('closed', closed);
+  try {
+    const worker = await ensureOcrWorker();
+    if (cancelled) throw new Error('识别已取消');
+    const result = await worker.recognize(Buffer.from(value.split(',')[1], 'base64'));
+    if (cancelled) throw new Error('识别已取消');
+    const text = merge ? mergeOcrLines(result.data.text) : result.data.text;
+    lastRecognition = text;
+    if (toHome) { recognitionPending = true; showPanel(); notify({ recognizedText: lastRecognition }); }
+    return merge ? { text, confidence: result.data.confidence } : text;
+  } catch (error) {
+    await disposeOcrWorker();
+    throw error;
+  } finally {
+    win.removeListener('closed', closed);
+    ocrBusy = false;
+    if (ocrWorker && !quitting) scheduleOcrIdle();
+  }
 }
 ipcMain.handle('flowword', async (event, command, value) => {
   const win = BrowserWindow.fromWebContents(event.sender);
@@ -196,7 +358,7 @@ ipcMain.handle('flowword', async (event, command, value) => {
     if (!['home', 'wordbook', 'settings', 'pdf'].includes(targetMode)) throw new Error('未知界面');
     return targetMode === 'home' ? showPanel() : openSingleton(targetMode, review ? { review: '1' } : {});
   }
-  if (command === 'close') { win.close(); return; }
+  if (command === 'close') { if (win === overlay) hideOverlay(); else win.close(); return; }
   if (command === 'appearance') return appearance();
   if (command === 'titlebar') { if (!/^#[0-9a-f]{6}$/i.test(String(value))) throw new Error('标题栏颜色无效'); try { win.setTitleBarOverlay({ color: '#00000000', symbolColor: value, height: 48 }); } catch {} return; }
   if (command === 'browse') return browse(value);
@@ -244,6 +406,35 @@ ipcMain.handle('flowword', async (event, command, value) => {
   if (command === 'capture:last') return lastRecognition;
   if (command === 'capture:consume') { if (win !== panel) throw new Error('仅主面板可领取识别结果'); const result = {text:lastRecognition,fresh:recognitionPending}; recognitionPending=false; return result; }
   if (command === 'capture:image') { if (win !== overlay) throw new Error('只允许框选窗口读取当前截图'); return currentScreenshot; }
+  if (command.startsWith('ball:')) {
+    if (win !== ball) throw new Error('只允许悬浮球调用');
+    if (command === 'ball:state') return { ...ballSettings(), expanded: ballExpanded };
+    if (command === 'ball:expand') return expandBall(value === true);
+    if (command === 'ball:move') { if (ballSettings().locked || !Number.isFinite(value?.x) || !Number.isFinite(value?.y)) return; if (ballExpanded) expandBall(false); clearInterval(ballAnimation); ballHome = clampBall(value); ball.setBounds({ ...ballHome, width: BALL, height: BALL }); return; }   // 用固定尺寸的 setBounds，避免 150% 缩放屏上 setPosition 让窗口越挪越大
+    if (command === 'ball:drop') {
+      if (!ballHome) return; const work = screen.getDisplayNearestPoint({ x: ballHome.x + BALL / 2, y: ballHome.y + BALL / 2 }).workArea;
+      if (ballSettings().snap) { const left = ballHome.x + BALL / 2 < work.x + work.width / 2; ballHome = { x: left ? work.x + 4 : work.x + work.width - BALL - 4, y: ballHome.y }; animateBall(ballHome); }
+      persistBall(); return { ...ballHome };
+    }
+    if (command === 'ball:menu') {
+      if (typeof value?.locked === 'boolean') settings.desktopBall = { ...settings.desktopBall, locked: value.locked };
+      if (typeof value?.snap === 'boolean') settings.desktopBall = { ...settings.desktopBall, snap: value.snap };
+      await persist(); notify({ storage: { desktopBall: settings.desktopBall } }); return ballSettings();
+    }
+    throw new Error('不支持的悬浮球命令');
+  }
+  if (command === 'capture:warm') { if (win !== overlay) throw new Error('只允许框选窗口预热'); if (!screenSources.size) await refreshScreenSources(); const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()); const id = screenSources.get(String(display.id)); return id ? { id, width: Math.round(display.size.width * display.scaleFactor), height: Math.round(display.size.height * display.scaleFactor) } : undefined; }
+  if (command === 'capture:ready') { if (win !== overlay) throw new Error('只允许框选窗口确认'); if (value && typeof value === 'object') lastGrabError = String(value.error || '').slice(0, 200); overlayReady?.(value === true); return; }
+  if (command === 'card:open') { if (win !== overlay) throw new Error('只允许框选窗口打开结果卡'); return openCard(value); }
+  if (command === 'card:handoff') { if (win !== overlay) throw new Error('只允许框选窗口交接结果卡'); return handoffCard(); }
+  if (command.startsWith('card:') || command === 'ocr:card') {
+    const state = cardState.get(win); if (!state) throw new Error('只允许结果卡调用');
+    if (command === 'card:ready') { state.ready?.(); return; }
+    if (command === 'card:pin') { state.pinned = value === true; return { pinned: state.pinned }; }
+    if (command === 'card:resize') { const height = Math.max(160, Math.min(state.maxHeight, Math.round(Number(value) || 0))); const bounds = win.getBounds(); if (bounds.height !== height) win.setBounds({ ...bounds, height }); return; }
+    if (command === 'card:home') { if (typeof value !== 'string' || value.length > 6000) throw new Error('识别文字无效'); lastRecognition = value; recognitionPending = true; showPanel(); notify({ recognizedText: value }); return; }
+    if (command === 'ocr:card') return recognizeImage(value, win, { merge: true, toHome: false });
+  }
   if (command === 'network:authorize') {
     if (!Array.isArray(value) || value.length > 5) throw new Error('授权地址无效');
     const origins = value.map((origin) => { const url = new URL(origin.replace(/\/\*$/, '')); if (url.protocol !== 'https:' && url.origin !== 'http://127.0.0.1:17863') throw new Error('仅支持HTTPS或本机CLI桥接'); return url.origin; });
@@ -276,29 +467,7 @@ ipcMain.handle('flowword', async (event, command, value) => {
       return shard[word];
     } catch (error) { if (error.code === 'ENOENT') return; throw error; }
   }
-  if (command === 'ocr') {
-    if (typeof value !== 'string' || !value.startsWith('data:image/png;base64,') || value.length > 30000000) throw new Error('截图数据无效');
-    if (ocrBusy) throw new Error('本地OCR正在处理上一张图片');
-    const { createWorker } = require('tesseract.js');
-    ocrBusy = true; clearTimeout(ocrIdleTimer);
-    let cancelled = false;
-    // closed 标记所属窗口已离开，无参数，避免取消后仍弹出识别结果并立即终止计算
-    const closed = () => { cancelled = true; void disposeOcrWorker(); }; win.once('closed', closed);
-    try {
-      if (!ocrWorker) ocrWorker = await createWorker('eng', 1, { langPath: path.join(root, 'dist/ocr'), cachePath: data, gzip: true });
-      if (cancelled || !ocrWorker) throw new Error('识别已取消');
-      const result = await ocrWorker.recognize(Buffer.from(value.split(',')[1], 'base64'));
-      if (cancelled) throw new Error('识别已取消');
-      lastRecognition = result.data.text; recognitionPending = true; showPanel(); notify({ recognizedText: lastRecognition }); return lastRecognition;
-    } catch (error) {
-      await disposeOcrWorker();
-      throw error;
-    } finally {
-      win.removeListener('closed', closed);
-      ocrBusy = false;
-      if (ocrWorker && !quitting) scheduleOcrIdle();
-    }
-  }
+  if (command === 'ocr') return recognizeImage(value, win);
   throw new Error('不支持的桌面命令');
 });
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -315,13 +484,17 @@ else {
     const saved = position && Number.isFinite(position.x) && Number.isFinite(position.y) ? {x:Math.round(position.x),y:Math.round(position.y)} : undefined;
     const savedDisplay = saved ? screen.getDisplayNearestPoint(saved).workArea : work;
     ball = createWindow('ball', { width: 68, height: 68, x: saved ? Math.max(savedDisplay.x,Math.min(savedDisplay.x+savedDisplay.width-68,saved.x)) : work.x + work.width - 92, y: saved ? Math.max(savedDisplay.y,Math.min(savedDisplay.y+savedDisplay.height-68,saved.y)) : work.y + Math.round(work.height * 0.6), frame: false, transparent: true, backgroundColor: '#00000000', alwaysOnTop: true, skipTaskbar: true, resizable: false });
-    let moveTimer; ball.on('moved', () => {clearTimeout(moveTimer);moveTimer=setTimeout(() => {const [x,y]=ball.getPosition();settings.desktopBallPosition={x,y};void persist().catch(()=>{});},250);});
+    { const [x, y] = ball.getPosition(); ballHome = { x, y }; }
+    ball.on('closed', () => { clearInterval(ballAnimation); });
     const icon = nativeImage.createFromPath(path.join(root, 'dist/icons/128.png'));
-    tray = new Tray(icon); tray.setToolTip('FlowWord'); tray.setContextMenu(Menu.buildFromTemplate([{ label: '打开 FlowWord', click: showPanel }, { label: '截图翻译', click: () => void capture().catch((error)=>{showPanel();notify({error:error.message});}) }, { label: '退出', click: () => app.quit() }])); tray.on('click', showPanel);
+    tray = new Tray(icon); tray.setToolTip('FloWord'); tray.setContextMenu(Menu.buildFromTemplate([{ label: '打开 FloWord', click: showPanel }, { label: '截图翻译', click: () => void capture().catch((error)=>{showPanel();notify({error:error.message});}) }, { label: '退出', click: () => app.quit() }])); tray.on('click', showPanel);
     for(const [action,fallback] of [['capture','Control+Alt+F9'],['toggle-playback','Control+Alt+F8'],['repeat-sentence','Control+Alt+F7']]) {
       try { await registerShortcut({action,shortcut:settings.desktopShortcuts?.[action] || (action==='capture' ? settings.shortcut : undefined) || fallback}); } catch (error) { settings.shortcutError=error.message; }
     }
     settings['flowword.enabled.v1'] ??= true;
+    // 启动后预建框选层与结果卡；框选层挂载后会请求一次空跑取帧，首次按键也能快速冻结屏幕
+    setTimeout(() => { void ensureOverlay(); createSpareCard(); void refreshScreenSources(); }, 1500);
+    for (const name of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(name, () => void refreshScreenSources());
     service = createWindow('service', { show: false }); await service.webContents.executeJavaScript('new Promise(resolve => { if (document.readyState === "complete") resolve(); else addEventListener("load", resolve, {once:true}); })');
     showPanel();
   });

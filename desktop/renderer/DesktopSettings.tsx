@@ -102,6 +102,13 @@ export function DesktopSettings() {
   );
 }
 
+// CaptureConfirmSetting 选择框选后的确认方式，无参数：默认松手即识别，也可先八向调整再按 Enter
+function CaptureConfirmSetting() {
+  const [confirm, setConfirm] = useState<'release' | 'enter'>('release');
+  useEffect(() => { void bridge.invoke('storage:get').then((config: any) => setConfirm(config?.desktopCapture?.confirm === 'enter' ? 'enter' : 'release')).catch(() => {}); }, []);
+  return <div className="dk-settings-list" style={{ marginTop: 8 }}><label className="dk-setting"><span><strong>框选后</strong><em>松手即识别更快；需要精确对齐小字时可改为先调整再按 Enter</em></span><select aria-label="框选确认方式" value={confirm} onChange={(event) => { const value = event.target.value === 'enter' ? 'enter' : 'release'; setConfirm(value); void bridge.invoke('storage:set', { desktopCapture: { confirm: value } }); }}><option value="release">松手即识别</option><option value="enter">调整后按 Enter</option></select></label></div>;
+}
+
 // DesktopSettingsPage 桌面完整设置中心，左侧导航跟随滚动，右侧为设置卡片流
 export function DesktopSettingsPage() {
   const [hotkeyAction, setHotkeyAction] = useState<string>('capture');
@@ -181,7 +188,7 @@ export function DesktopSettingsPage() {
 
   return (
     <div className="dk-app fw-app" data-theme="auto">
-      <header className="dk-titlebar"><span className="fw-mini-mark"><FlowMark size={17} /></span><span>FlowWord 设置</span></header>
+      <header className="dk-titlebar"><span className="fw-mini-mark"><FlowMark size={17} /></span><span>FloWord 设置</span></header>
       <nav ref={nav} data-indicator className="dk-nav" aria-label="设置分区导航">
         <button type="button" onClick={() => void bridge.invoke('open', 'home')}><Icon name="home" /><span>返回主面板</span></button>
         <hr />
@@ -209,6 +216,7 @@ export function DesktopSettingsPage() {
             </div>
           </div>
           {shortcutNotice && <p className="fw-infobar" data-severity={shortcutIsError ? 'error' : 'success'} role="status"><Icon name={shortcutIsError ? 'warning' : 'check'} />{shortcutNotice}</p>}
+          <CaptureConfirmSetting />
         </section>
 
         <section id="sec-model" aria-label="翻译模型与服务设置">

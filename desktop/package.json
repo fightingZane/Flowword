@@ -1,8 +1,8 @@
 {
   "name": "flowword-desktop",
   "version": "0.10.2",
-  "description": "FlowWord 桌面英语学习助手",
+  "description": "FloWord 桌面英语学习助手",
   "main": "main.cjs",
-  "author": "FlowWord",
+  "author": "FloWord",
   "private": true
 }

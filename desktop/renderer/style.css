@@ -123,23 +123,49 @@ html[data-mode="wordbook"] .book-header :is(button, select, input), html[data-mo
 
 @media (max-width: 900px) { .dk-home-grid { grid-template-columns: minmax(0, 1fr); } .dk-app { grid-template-columns: 56px minmax(0, 1fr); } .fw-app .dk-nav button > span:not(.fw-icon) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } .fw-app .dk-nav button { justify-content: center; padding: 6px; } .dk-page { padding: 18px 18px 28px; } .fw-app .dk-hotkey-editor { flex-wrap: wrap; } }
 
-/* 悬浮球 */
-html[data-mode="ball"], html[data-mode="ball"] body, html[data-mode="ball"] #root { width: 68px; height: 68px; margin: 0; overflow: hidden; background: transparent; }
+/* 悬浮球：整个球可拖动，悬停展开快捷菜单，拖动时放大并加深阴影，按下回落 */
+html[data-mode="ball"], html[data-mode="ball"] body, html[data-mode="ball"] #root { width: 100vw; height: 100vh; margin: 0; overflow: hidden; background: transparent; }
 html[data-mode="ball"] * { box-sizing: border-box; }
-.dk-ball-wrap { position: relative; display: grid; place-items: center; width: 68px; height: 68px; }
-.dk-ball-orb { display: grid; place-items: center; width: 48px; height: 48px; margin-bottom: 8px; padding: 0; border: 1px solid #ffffff4d; border-radius: 50%; background: linear-gradient(135deg, #2b88d8, #0b4fa3); color: #fff; box-shadow: 0 4px 8px #0000004d, 0 0 1px #00000066; cursor: default; transition: transform 167ms cubic-bezier(0, 0, 0, 1), filter 83ms linear; }
-.dk-ball-orb:hover { filter: brightness(1.08); }
-.dk-ball-orb:active { transform: scale(.94); }
+.dk-ball-wrap { position: relative; width: 100vw; height: 100vh; }
+.dk-ball-slot { display: grid; place-items: center; width: 68px; height: 68px; }
+.dk-ball-orb { position: relative; display: grid; place-items: center; width: 50px; height: 50px; padding: 0; border: 1px solid #ffffff4d; border-radius: 50%; background: linear-gradient(135deg, #2b88d8, #0b4fa3); color: #fff; box-shadow: 0 4px 8px #0000004d, 0 0 1px #00000066; cursor: grab; touch-action: none; transition: transform 180ms cubic-bezier(.22, 1, .36, 1), scale 250ms cubic-bezier(.2, .8, .2, 1.4), filter 83ms linear, box-shadow 167ms linear; }
+.dk-ball-orb > .fw-ball-mark { display: block; width: 100%; height: 100%; }
+.dk-ball-orb > .fw-ball-mark .fw-ball-glyph { transition: transform 160ms ease-out; transform: translate(var(--fw-tilt-gx, 0px), var(--fw-tilt-gy, 0px)); }
+.dk-ball-orb > .fw-ball-spot { position: absolute; inset: 0; border-radius: 50%; pointer-events: none; opacity: 0; background: radial-gradient(circle 28px at var(--fw-spot-x, 50%) var(--fw-spot-y, 50%), rgba(255, 255, 255, .36), transparent 72%); transition: opacity 180ms ease; }
+.dk-ball-orb[data-hover="true"]:not([data-dragging="true"]) { transform: perspective(260px) translate3d(var(--fw-tilt-x, 0px), var(--fw-tilt-y, 0px), 0) rotateX(var(--fw-tilt-rx, 0deg)) rotateY(var(--fw-tilt-ry, 0deg)); }
+.dk-ball-orb[data-hover="true"]:not([data-dragging="true"]) > .fw-ball-spot { opacity: 1; }
+.dk-ball-orb:hover { scale: 1.08; filter: brightness(1.08); }
+.dk-ball-orb:active { scale: .94; }
+.dk-ball-orb[data-dragging="true"] { scale: 1.12; cursor: grabbing; box-shadow: 0 10px 20px #00000059, 0 0 1px #00000066; }
+.dk-ball-orb[data-locked="true"] { cursor: default; }
 .dk-ball-orb:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
-.dk-ball-grip { position: absolute; bottom: 2px; left: 50%; display: grid; place-items: center; width: 34px; height: 14px; transform: translateX(-50%); -webkit-app-region: drag; }
-.dk-ball-grip::after { content: ""; width: 18px; height: 4px; border-radius: 2px; background: #ffffffd9; box-shadow: 0 0 2px #0009; }
+.dk-ball-badge { position: absolute; top: -3px; right: -5px; min-width: 18px; height: 18px; padding: 0 5px; border: 1.5px solid #fff; border-radius: 9px; background: #c42b1c; color: #fff; font: 600 11px/15px "Segoe UI Variable Text", "Segoe UI", sans-serif; text-align: center; animation: fw-pop 333ms cubic-bezier(0, 0, 0, 1); }
+.dk-ball-lock { position: absolute; bottom: -2px; right: -2px; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: #ffffffe6; color: #0b4fa3; }
+.fw-app.dk-ball-menu { position: absolute; display: grid; gap: 1px; width: 196px; padding: 5px; border: 1px solid var(--fw-line2); border-radius: 8px; background: var(--fw-paper); color: var(--fw-ink); box-shadow: 0 8px 16px #00000038; font-size: 14px; animation: fw-flyout-clip 250ms cubic-bezier(0, 0, 0, 1); }
+.dk-ball-wrap[data-side="right"] .dk-ball-menu { left: 72px !important; right: auto !important; }
+.dk-ball-wrap[data-side="left"] .dk-ball-menu { left: 0 !important; }
+.fw-app.dk-ball-menu button { justify-content: flex-start; gap: 12px; min-height: 34px; padding: 5px 10px 6px; text-align: left; }
+.fw-app.dk-ball-menu button[aria-checked="true"] { color: var(--fw-accent-text); }
+.dk-ball-menu button em { margin-left: auto; padding: 0 7px; border-radius: 9px; background: var(--fw-well); color: var(--fw-ink2); font-style: normal; font-size: 12px; }
+.dk-ball-menu hr { width: 100%; height: 1px; margin: 3px 0; border: 0; background: var(--fw-line); }
+@media (prefers-reduced-motion: reduce) { .dk-ball-orb, .dk-ball-badge, .dk-ball-menu { transition: none; animation: none; } }
 
 /* 屏幕框选：对照 Windows 截图工具 */
 html[data-mode="capture"] * { box-sizing: border-box; }
 html[data-mode="capture"], html[data-mode="capture"] body { margin: 0; overflow: hidden; background: #000; }
 .capture { position: fixed; inset: 0; background: 0 0 / 100% 100% no-repeat; cursor: crosshair; user-select: none; touch-action: none; }
-.capture::before { content: ""; position: absolute; inset: 0; background: #00000073; pointer-events: none; }
-.capture:has(.selection)::before { display: none; }
+.capture-dim { position: absolute; inset: 0; background: #00000073; pointer-events: none; }
+.capture-dim[data-hidden="true"] { opacity: 0; }
+.capture[data-phase="flying"] { cursor: default; }
+/* 放大镜：光标右下方 4 倍放大，十字线与物理像素坐标，帮助精确对齐文字边缘 */
+.capture-loupe { position: fixed; z-index: 6; width: 118px; height: 98px; border: 2px solid #ffffffd9; border-radius: 6px; background-color: #000; background-repeat: no-repeat; image-rendering: pixelated; box-shadow: 0 6px 16px #00000066; pointer-events: none; }
+.capture-loupe::before, .capture-loupe::after { content: ""; position: absolute; background: #60cdffcc; }
+.capture-loupe::before { left: 0; right: 0; top: 49px; height: 1px; }
+.capture-loupe::after { top: 0; bottom: 0; left: 59px; width: 1px; }
+.capture-loupe span { position: absolute; left: -2px; right: -2px; top: 100%; margin-top: 4px; padding: 1px 6px 2px; border-radius: 4px; background: #2c2c2cf5; color: #fff; font: 400 12px/1.5 "Segoe UI Variable Text", "Segoe UI", sans-serif; text-align: center; font-variant-numeric: tabular-nums; }
+/* 飞入动画：选区图片沿弧线飞到结果卡顶部，卡片轮廓同时浮现，结束后与结果卡窗口无缝交接 */
+.fw-app.dk-fly-card { position: fixed; z-index: 7; box-sizing: border-box; border: 1px solid var(--fw-line2); border-radius: 8px; background: var(--fw-paper); box-shadow: 0 8px 16px #00000038; pointer-events: none; }
+.dk-fly-image { position: fixed; z-index: 8; border-radius: 6px; pointer-events: none; will-change: transform; }
 .capture .selection { position: fixed; border: 1.5px solid #fff; box-shadow: 0 0 0 100vmax #00000073; cursor: move; }
 .dk-capture-size { position: absolute; left: -1px; top: -36px; padding: 3px 9px 4px; border: 1px solid #ffffff14; border-radius: 4px; background: #2c2c2cf5; color: #fff; font: 400 14px/1.5 "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
 .capture-handle { position: absolute; width: 16px; height: 16px; border: 3px solid #fff; border-radius: 50%; background: #005fb8; box-shadow: 0 1px 4px #0006; transform: translate(-50%, -50%); }
@@ -155,3 +181,22 @@ html[data-mode="capture"] .dk-capture-actions button:disabled { opacity: .4; }
 html[data-mode="capture"] .dk-capture-actions button.dk-btn-primary { background: #60cdff; color: #000; }
 html[data-mode="capture"] .dk-capture-actions button.dk-btn-primary:hover:not(:disabled) { background: #5bbde9; }
 html[data-mode="capture"] .dk-capture-actions button:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+
+/* 框选结果卡：透明窗口里的竖长卡片，图片在最上方且可拖动窗口，下面沿用网页划词卡的格式 */
+html[data-mode="card"], html[data-mode="card"] body, html[data-mode="card"] #root { margin: 0; overflow: hidden; background: transparent; }
+html[data-mode="card"] * { box-sizing: border-box; }
+.fw-app.fw-selection.dk-capture-card { position: relative; overflow: hidden; border-radius: 8px; box-shadow: 0 8px 16px #00000038, 0 0 1px #0000004d; font-size: 16px; --fw-font: 16px; }
+.dk-capture-figure { position: relative; flex: none; margin: 8px 8px 0; -webkit-app-region: drag; }
+.dk-capture-figure img { position: absolute; top: 0; display: block; border-radius: 6px; box-shadow: 0 0 0 1px var(--fw-line); user-select: none; }
+.dk-card-tools { position: absolute; top: 6px; right: 6px; display: flex; gap: 2px; padding: 2px; border: 1px solid var(--fw-line); border-radius: 6px; background: color-mix(in srgb, var(--fw-paper) 88%, transparent); opacity: 0; transition: opacity 120ms linear; -webkit-app-region: no-drag; }
+.dk-capture-card:is(:hover, :focus-within) .dk-card-tools, .dk-card-tools:has([aria-pressed="true"]) { opacity: 1; }
+.fw-app .dk-card-tools button { width: 30px; height: 30px; }
+.fw-app .dk-card-tools button[aria-pressed="true"] { color: var(--fw-accent-text); }
+.fw-app .dk-card-tools button[aria-label="关闭结果卡"]:hover { background: #c42b1c; color: #fff; }
+.dk-capture-card .fw-selection-content { display: grid; align-content: start; gap: 8px; padding: 10px 14px 12px; }
+.dk-capture-card .fw-selection-footer { display: grid; gap: 6px; padding: 8px 12px 10px; border-top: 1px solid var(--fw-line); background: var(--fw-wash); }
+.dk-capture-card .fw-selection-result-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.fw-app.dk-capture-card .fw-selection-result-actions button { min-height: 32px; padding: 4px 10px 5px; font-size: 14px; }
+.fw-app.dk-capture-card .fw-selection-result-actions .fw-icon-button { width: 32px; margin-left: auto; padding: 0; }
+.dk-capture-card .fw-selection-footer .fw-selection-muted { display: flex; align-items: center; gap: 6px; margin: 0 !important; font-size: 12px; }
+.dk-capture-card [role="alert"] { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; padding: 8px 10px; border: 1px solid var(--fw-line); border-radius: 4px; background: var(--fw-wash); color: var(--fw-red); font-size: 14px; }

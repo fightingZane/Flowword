@@ -18,6 +18,7 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
 };
 // dispatch 复用本地词本服务，message为已有业务消息，未知请求明确失败
 export async function dispatch(message: any, owner?: any): Promise<any> {
+  if (typeof message?.type === 'string' && (message.type.startsWith('DESKTOP_') || message.type === 'FLOWWORD_ASSEMBLE' || message.type === 'FLOWWORD_OCR_LAYOUT')) { const { handleNativeMessage } = await import('./native-engine'); const native = await handleNativeMessage(message, () => dispatch({ type: 'FLOWWORD_PROVIDER_CHANGED' })); if (native) return native; }   // 原生界面专用：模型配置、备用 OCR、整体迁移、本地字幕整句组装与版面切块
   if (['FLOWWORD_BOOK_CHANGED', 'FLOWWORD_KNOWLEDGE_CHANGED'].includes(message.type)) return bridge.invoke('publish', { type: message.type });
   if (message.type === 'FLOWWORD_DICTIONARY') return { ok: true, entry: await bridge.invoke('dictionary', message.text) };
   if (message.type === 'FLOWWORD_REVIEW_SUMMARY') {
