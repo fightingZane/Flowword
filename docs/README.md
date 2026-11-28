@@ -3,6 +3,7 @@
 ## 安装与项目首页
 
 - [项目介绍与界面预览](../README.md)
+- [功能清单与开发区](../FEATURE_LIST.md)
 - [功能手册与入口操作表](FEATURES.md)
 - [安装、升级和模型配置](../INSTALL.md)
 - [更新记录](../CHANGELOG.md)
@@ -10,6 +11,16 @@
 
 ## 开发与维护
 
+- [原生 Windows 版（WinUI 3）构建与结构](../windows/README.md)
+- [开发日志（每轮做了什么）](../DEVLOG.md)
+- [截屏翻译保留格式与段落对照、功能移进导航栏方案](plans/capture-format-nav.md)
+- [截屏首次异常、收藏自动推荐考点、无视频时点悬浮球方案](plans/capture-tags-tap.md)
+- [下一轮优化方案：扩展自动更新、一键授权、媒体会话匹配与积压项](plans/next-optimization.md)
+- [浏览器扩展免手动连接：方案、进度与交接](plans/desktop-bridge-autoconnect.md)
+- [悬浮球整句识别方案（读字幕数据，不靠截屏）](plans/desktop-subtitle-source.md)
+- [桌面版全局功能补齐与新功能方案](plans/desktop-global-parity.md)
+- [全面优化方案（同类开源对比与分期路线）](plans/full-optimization.md)
+- [功能检查报告（2026-11-26）](REVIEW_2026-11-26.md)
 - [前端重新设计（Fluent / WinUI 3）](design/fluent-redesign.md)
 - [0.10 视频、文字与图片学习](changes/0.10.0.md)
 

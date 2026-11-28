@@ -1,3 +1,156 @@
+# 考点自动推荐、无视频悬浮球、深色浮动窗口、UI 截图矩阵与积压优化（2026-11-28）
+
+- **品牌检查、类型检查与全部单元测试**：
+  - `npm run check:brand` 通过（对外界面文案已统一为 `FloWord`）；
+  - `npm run typecheck` 0 错误；
+  - `npm test` 61 个文件共 486 项单测全过（新增 `tests/study-tags.test.ts` 5 项，覆盖目标考试多选、收藏历史推断与无历史留空、`carry out` 词典词性短语动词 + 视频听力理解、强调句/倒装句语法结构、易混词表词义辨析及连续取消 3 次静音与重置）。
+- **原生构建与端到端回归**：
+  - `npm run native:build` 与 Debug x64 `dotnet build` 0 错误；
+  - `node windows/tests/run.mjs`（Debug x64）：`native-e2e.ps1` 11 项 + `native-global-hooks.ps1` 23 项全部通过（新增 `bridge-copy-test` 校验 `%LOCALAPPDATA%\FlowWord\Bridge\<ver>-<hash>\` 副本登记与旧目录清理、`FLOWWORD_STUDY_TAGS` 校验原生引擎考点自动推荐）。
+- **自动化界面截图矩阵（`npm run native:test:ui`）**：
+  - 在隔离数据目录及 `FLOWWORD_NATIVE_NO_ACTIVATE=1` 不抢焦点模式下一次产出 38 张截图到 `test-results/native/ui/`（深/浅 × 宽 1112 / 窄 741 × 8 页面 + 3 项设置搜索 + 3 个深色浮动窗口）；
+  - 目检核对通过：`dark-wide-home.png` / `light-wide-home.png` 首页「今日复习」数字与文字同行对齐、`dark-narrow-review.png` 窄屏居中无溢出、`dark-wide-video.png`「松手吸边」图标清晰无方框、`dark-search-subtitle.png` 正确命中「没有视频时点悬浮球」、`dark-float-hover.png` / `dark-float-bar.png` / `dark-float-card.png` 三个深色浮动窗口无浅底配白字。
+- **Release 发布与中转副本无锁切换（实机通过）**：
+  - 释放旧版 Chrome 中转进程后执行 `npm run native:publish`（含 `desktop:build`、Release x64 `dotnet publish` 与 `bundle-extension.mjs`），0 错误完成发布；
+  - 启动新版 `windows/publish/FlowWord.exe` 后，HKCU 原生消息清单已自动更新为 `%LOCALAPPDATA%\FlowWord\Bridge\0.11.0-47b91d37\FlowWord.exe`；Chrome 在几秒内自动拉起该 `Bridge\` 副本中转进程（未重启 Chrome）；
+  - 实测在 Chrome 保持开启且 `Bridge\` 中转持续运行状态下重新执行 Release `dotnet publish ... -o windows/publish` 0 错误通过（不再锁死发布目录），随后重新拉起 `windows/publish/FlowWord.exe`（启动日志 668 ms 全链路就绪）。
+- **待实机目检项**：
+  - 真实聊天截图联网段落对照与复制对照、真实 YouTube（播放/暂停）与无视频窗口点击悬浮球、深色主题下真实视频字幕卡/听写字幕条/悬浮球右键菜单。
+
+# 截屏格式保留、段落对照翻译与导航重组（2026-11-27）
+
+- **类型检查与全部单元测试**：`npm run typecheck` 0 错误；`npm test` 60 个文件共 481 项单测全部通过（新增 `tests/ocr-layout.test.ts` 5 项、`tests/block-translation.test.ts` 2 项，覆盖聊天截图编号标题、`+`/`«` 列表符号还原、嵌套缩进、`MainWindow.cpp:588` / `commands.json:38` 代码行不翻译、避开缩写/文件名/版本号断句、2–3 句分组、`defaultCaptureDisplayMode` 默认规则、复制原文/译文/对照、云端批量按编号解析与防 HTML 注入；同时修复 `src/storage/archive.ts` 的 `meta` 表写入导致 `tests/wordbook-db.test.ts` 全部 36 项恢复通过）。
+- **构建与扩展 OCR 回归**：`npm run native:build`（含 `wxt build`、`desktop:build`、`windows/content/build.mjs` 与 WinUI 3 x64 Debug 构建）0 错误；`npm run test:ocr` 全部通过（真实随包 WASM OCR、带行框输出、翻译及网页 OCR 词条入库）。
+- **原生端到端套件（`node windows/tests/run.mjs` Debug x64：`native-e2e.ps1` 9 项 + `native-global-hooks.ps1` 23 项全过）**：
+  - 导航与设置：打开「视频字幕」「屏幕取词」功能页并截图核对（`test-results/native/video-page.png`、`screen-page.png`、`settings-features.png`）；验证「屏幕取词」与「设置 → 功能选项」中「划词翻译」开关的双向实时同步；验证设置 5 分类、快捷键入口、「长文默认显示方式」及单词本顶部「导出到 Anki / CSV」菜单。
+  - OCR 版面切块引擎：经 `FLOWWORD_OCR_LAYOUT` 传入聊天截图行框数据，验证编号标题、圆点符号还原（无 `+`/`«`）、缩进、`MainWindow.cpp:588` 标记为 `code` 且 `translatable=false`、`defaultMode=bilingual`。
+  - 截图目检发现「松手吸边」行图标码点缺失（渲染为方框），已修正为 Segoe Fluent Icons `\uE90D` 并重新构建验证。
+- **待实机核对**：真实聊天截图在常规桌面框选后配合联网云端模型的逐组对照效果与复制粘贴观感；Release 发布待关闭正在被 Chrome 桥接占用的 `windows/publish/FlowWord.exe` 后执行 `npm run native:publish`。
+
+# 深色主题（2026-11-27）
+
+- **复现**：隔离实例设为深色时，卡片拿到浅色底，配白字，和你的截图一致。
+  - 原因：取色用的是跟随系统的应用主题。
+  - 只修取色还不够：运行中切换主题时，读 WinUI 自带主题表的办法取不到值，所以改用一份明暗两套的配色表。
+  - 把深色内容底色设在 `App.xaml` 全局不生效，改为设在导航控件上。
+- **截图核对**：
+  - 深色：首页、设置、单词本、查词页；
+  - 浅色：首页、设置；
+  - 运行中从浅色切到深色，结果和启动即深色一致。
+  - 测试用独立构建目录，没有覆盖你正在用的 Debug 版。
+- **构建**：原生 Debug 构建 0 错误。
+
+# 复习页布局与设置分类（2026-11-27）
+
+- **复现与定位**：在隔离测试实例里，把窗口设为和你截图相同的大小（1112 × 791，按 100% 缩放计），复现了复习页右移、超出窗口。
+  - 加临时布局日志后看到：内容本身只有 544 宽，可见区域有 876 宽；滚动区先按 544 宽把内容居中，再拉到最大宽度 760，于是多右移了 166。
+  - 去掉页面焦点、或者只关掉横向滚动条，都不能解决问题。
+- **修复后截图核对**：
+  - 复习页内容居中，并且完整显示在窗口里；
+  - 首页、使用帮助、查词页、设置页布局正常；
+  - 窄窗口（缩放 150% 下 741 宽）时，8 个分类都放得下。
+- **设置搜索**：在隔离实例里，用无障碍接口往搜索框输入文字（没有操作真实鼠标）。
+  - 输入「快捷」，显示整个快捷键分类；
+  - 输入「字幕」，跨分类显示命中的设置；
+  - 输入无关的词，显示「没有找到相关设置」。
+- **构建**：原生 Debug 构建 0 错误。
+
+# 日常 Chrome 更新与桌面端自动连接（2026-11-27）
+
+- 已逐文件校验原扩展程序目录备份和新构建部署，各 630 个文件。Chrome 按原扩展 ID `jnpbhdjdjdggfgndjamccclckfeimbmj` 重载，构建清单将 `nativeMessaging` 列为必选权限，未设置固定 `key`。
+- 已启动 Release 桌面版并核对 Chrome 和 Edge 的注册表登记及清单允许来源。日常 Chrome 启动了 FloWord 原生消息中转，扩展「总设置 → 连接桌面版」显示「已连接桌面版」。
+- `npm run verify` 退出码 0。类型检查、470 项单测、18 项桥接测试、扩展生产构建及 26 组浏览器回归通过。最终构建的 630 个文件与本机部署逐文件校验一致。日志见 `test-results/bridge-resume-full-verify.log`。
+- 本机真实视频的暂停、完整句和重读，以及常规桌面下的完整原生输入回归仍待验收。
+
+# 悬浮球整句识别四档来源与 OCR 修复回归（2026-11-27，自动连接改动前）
+
+- **类型检查、单元与桥接回归**：`npm run typecheck` 通过；`npm test` 57 个文件共 470 项单测全过（新增 `tests/subtitle-assemble.test.ts` 5 项，覆盖跨多段正反向整句组装、缩写不误切、上下句索引、时间偏移、间隙容差与浏览器窗口标题匹配）；`npm run test:bridge` 18 项全过。
+- **扩展构建与核心浏览器 E2E**：`npm run native:publish`（含 `wxt build`、`desktop:build`、`windows/content/build.mjs` 与 Release x64 `dotnet publish`）0 错误；检查 `.output/chrome-mv3/manifest.json` 确认必选 `permissions` 不变，`optional_permissions` 含 `tabs` 与 `nativeMessaging`，固定 `key` 生效；扩展 E2E `test:e2e`（25 项）、`test:sites`（18 项）、`test:settings`、`test:scope`（5 项）、`test:scope-style`（3 项）全部通过。
+- **原生端到端套件（`npm run native:test`：`native-e2e.ps1` 8 项 + `native-global-hooks.ps1` 20 项全过，无 `error.log`）**：
+  - 阶段一（浏览器扩展原生消息桥接）：验证 `com.flowword.desktop.json` 清单格式与 `allowed_origins` 白名单；实启 `FlowWord.exe chrome-extension://gccfbhngfcmcnllnbbpjhomlhlpcennl/` 经标准输入输出 4 字节小端帧连通命名管道，完成 `hello` 注册与 `toggle-playback` 命令往返并回传整句和起止时间。
+  - 阶段二（本地字幕文件与内嵌轨道）：验证 `.srt`（双语去中文）、`.vtt`（去 HTML 标签）、`.ass`（去 `{\pos...}` 与中文行）以及自构最小有效 `.mkv`（`S_TEXT/UTF8` 内嵌轨道）解析；通过 `FLOWWORD_ASSEMBLE` 将跨两段字幕组装为完整一句（`3.0s–6.4s`，`exact=true`，标题标注 `字幕文件 sample.en.srt`），并验证「上一句」「下一句」与 `0.5s` 偏移保存。
+  - 阶段三（实时辅助字幕兜底）：验证 `LiveCaptionMode.IngestRaw` 记录定稿与当前正在说句子的媒体时间范围并送入字幕卡（标注「实时辅助字幕」）。
+  - 阶段四（画面识别兜底与 OCR 修复）：验证 `OcrService.Score("So I bought more") > Score("SO | bought more") + 0.04`、`SubtitleLocator.Clean("SO | bought more") == "SO I bought more"`，以及合成视频帧「So I bought more」经深底反相 + 2 倍放大 + 无衬线 `|`→`I` 修复后完整识别为「So I bought more」（不再出现 `|` 或 `《`）。
+- **该轮实机验收范围**：真实 YouTube 视频点悬浮球与重读本句、媒体播放器 / PotPlayer / mpv / MPC / VLC 播放配 `.srt` 的真实视频、Windows 英文语音包驱动的实时辅助字幕语音流。当前扩展授权和连接结果见上节。
+
+# 磁吸微倾悬浮球与原生全局补齐专项回归（2026-11-27）
+
+- **构建与共享回归**：`npm run typecheck` 通过、`npm test` 56 文件 465 项全过、`npm run desktop:build`（含 `wxt build`）通过；原生 Windows x64 Debug 构建 0 错误。
+- **本轮发现并修复的实际问题**：
+  1. `CaptureOverlay` / `FloatWindow` / `ResultCard` 在桌面锁定或远程断开时调用 `AppWindow.IsShownInSwitchers = false` 会抛出 `NotImplementedException` 中断启动，已改为安全回退 `Win32.ToolWindow`。
+  2. 中文 Windows 11 的 WinRT OneCore 仅有 `zh-CN` 语音，导致原 `Speech.Speak` 连美音 `en-US` 也会提示未安装；已增加桌面 SAPI5 自动回退（检测到 `Microsoft Zira Desktop` `en-US` 可直接朗读），缺失 `en-GB` 时仍给出清晰引导。
+  3. 逐像素透明分层悬浮球 `BallWindow` 修正 `CanvasPx = OrbPx + PadPx * 2`，在 100%（`54×54`）与 150%（`81×81`）两块显示器上尺寸精确到像素；新增「磁吸微倾」光标 3D 视差、光斑追踪与弹性复位（网页扩展、Electron 与原生三端同步）。
+  4. 划词卡离线提示文字在窄卡片右侧轻微裁切，已改用纵向容器支持自动换行。
+- **原生自动化套件（`native-e2e.ps1` 8 项 + `native-global-hooks.ps1` 16 项全过）**：
+  - 主窗口、分层悬浮球、设置新快捷键、离线查词、模型代理报错、学习浏览器注入隔离、PDF 加载、框选结果卡宽选区与手动改尺寸。
+  - 悬浮球跨双屏 54 逻辑像素尺寸 + 磁吸微倾悬停与复位。
+  - 字幕卡合成帧时间线追加、切换「上一句」、「回到点击时刻」重认。
+  - 划词工具条不抢焦点 → 划词卡完整语境、固定尺寸/位置恢复、`fixedAutoTranslate` 开关切换、「⋯」菜单项（复制、收藏、恢复默认、停用程序划词/恢复、关闭）。
+  - 实时辅助字幕定稿断句过滤 + `PresentLive` 送入字幕卡。
+  - 剪贴板文字/图片主动翻译、自动监听剪贴板（英文弹工具条、中文忽略、FloWord 自写忽略）、静默 OCR 复制到剪贴板且不弹结果卡。
+  - 原生 `AnkiExport` 对回环 `127.0.0.1:8765` 模拟服务端到端导出：首次新增 3 张卡含 2 张小图、二次导出更新 3 条无重复、停止服务返回中文错误提示；禁用时拒绝连接；CSV 原句加粗。
+  - 悬停查词离线收藏原句、右上角工作区贴边定位、美音 SAPI5 回退检出。
+- **验证边界（未声称实机通过）**：本次命令在隔离桌面（`WinSta0\exebox-*`）中执行，而非当前可见的 `WinSta0\Default` 用户桌面（因此 `GetForegroundWindow() == 0`、`CopyFromScreen` 返回无效句柄、且 Edge 不向可见桌面 SMTC 注册）。真实可见桌面下的截屏 OCR、Edge 实时 SMTC 暂停/精听循环/回跳、30 秒画面跟随真实鼠标套件（`native-global.ps1`）、真实键盘全局热键、系统英文实时辅助字幕语音流、真实 Anki 客户端与未安装的 `en-GB` 英音，需在本机常规桌面终端运行复验。
+
+# 全局功能补齐与 P1 回归（2026-11-27）
+
+- `npm run verify` 退出码 0。56 个测试文件共 465 项单测、类型检查、扩展生产构建、26 组扩展回归与 18 项桥接测试通过。扩展用隔离浏览器和受控内容。
+- 原生 Windows x64 Debug 构建 0 错误，仍有既有的 `Window.Visible` 成员隐藏与 CsWinRT 集合表达式警告。当前构建的原生隔离专项 13 项通过，覆盖 Edge UIA 半句语境、程序例外、固定划词卡位置与手动尺寸、悬停原句及右上角定位、选定的桌面来源和 v5 归档。用合成字幕画面验证窗口及全屏定位，用 Edge 夹具验证实际媒体暂停与继续。
+- 原生主窗口套件 8 项独立通过。设置页的 WinUI 初始化崩溃改用标准 `Expander` 组合后消失，设置页可读取两组新快捷键和固定框开关。普通桌面上从原生查词页截图识别完整英文（截屏 41 ms，框选层 95 ms，识别及交接 742 ms）。合并重跑时原生全局脚本等待划词工具条超时，日志同时观察到外部鼠标输入；独立的 13 项全局回归通过记录保留。
+- 桌面来源可在 v5 备份往返并按程序筛选，v4 网页备份和旧视频备份继续可导入。桌面备份不含虚构网址或 Anki 小图。
+- Anki 模拟接口验证 3 条首次新增、重复导出只更新，以及 2 张小图上传。原生隔离数据验证 Anki 功能关闭时禁止连接、收藏 JPEG 不超过 60 KB、CSV 加粗原句。当前没有运行的真实 AnkiConnect，真实制卡尚待验收。
+- 旧 Electron 桌面专项 24 项通过。用隔离配置验证保留的热键实际注册，修复首次恢复已保存快捷键时误注销同一组合。锁屏期间向渲染进程派发 Esc 事件验证框选清理。
+- 普通桌面可用后执行真实鼠标套件。当前构建和上一版发布包均在点击悬浮球后等待字幕卡超时，未进入 30 秒跟随断言。因此跟随一致率、精听 3 次、时间微调与媒体回跳、系统剪贴板和静默 OCR 联动仍待验收。隔离测试验证实时字幕断句会排除未完成句，实际 Windows 英文实时字幕、英音与窗口还原仍待验收。
+
+# 原生 Windows 版：悬浮球字幕翻译、全局划词与悬浮查词（2026-11-27）
+
+- **构建**：`dotnet build` 0 错误；`npm run typecheck` 通过，`npm run test` 462 项通过；扩展 `npm run build` 通过
+- **原生检查**（`npm run native:test`，对发布版 `windows/publish/FlowWord.exe`，两套共 16 项通过）
+  - 原有 7 项：启动、查词、框选（截屏 38ms、框选层 86ms，识别文字核对通过）、钉住与关闭、模型连接错误提示、学习浏览器注入、PDF 页
+  - 新增 9 项（`native-global-hooks.ps1`，外部程序用 Edge InPrivate 窗口打开本机测试页，不登录、不同步）：首页键帽显示实际快捷键；无障碍接口读到 Edge 的选区并按坐标取到单词；悬浮球左键暂停 Edge 里的媒体、再点继续播放；合成画面上窗口播放与全屏都认出字幕且没误认视频下方的正文；悬浮球在 100% 与 150% 两块屏幕间移动后尺寸正确；划词工具条不抢焦点 → 划词卡 → 点外部收起；悬停释义卡不抢焦点；框选结果卡宽度随选区（560 逻辑像素）、手动改大小后不被覆盖
+- **真实鼠标检查**（`npm run native:test:input`，Debug 与发布版各跑一遍，11 项通过）：真实点击悬浮球 → Edge 视频暂停、约 1.5 秒认出字幕「We should take advantage of this opportunity」（画面变化定位视频区域，没误认下方正文），再点继续播放；真实拖选 Edge 里的英文 → 工具条 → 点翻译展开划词卡 → 点外部收起；鼠标停在 committee 上显示释义卡、移开收起；真实拖动悬浮球后吸到屏幕边且尺寸不变；拖结果卡右下角从 840×426 改到 986×522；首页卡片悬停截图核对文字清晰
+- **这轮实测中发现并修好**：浏览器弹出的小对话框抢到前台时，悬浮球改为识别拥有它的主窗口；字幕底框边缘被认成「l」「|」时去掉；复核结果丢了大写时按 Windows 识别恢复；悬浮球拖动改为自己跟随光标（不再依赖系统移动循环）；卡片高度按内容区宽度计算，不再被截掉一行；托盘「退出」后进程不再残留
+- **未验证**：真实视频网站（YouTube、B 站等）和本地播放器的字幕画面、没有接入系统媒体控制的播放器、Word / PDF 阅读器 / 聊天软件里的划词与悬停取词、高对比度与读屏
+
+# 原生 Windows 版验证（2026-11-26）
+
+范围：[windows/](windows/README.md) WinUI 3 原生版（Windows App SDK 1.8、.NET 10，非打包、依赖系统已装的 Windows App Runtime 1.8）
+
+- **构建**：`dotnet build`（Debug）与 `dotnet publish`（Release，框架依赖）均 0 错误；发布目录约 68 MB，含复用的网页资源与 Codex 桥接脚本
+- **原生端到端**（`npm run native:test`，隔离数据目录、本机夹具网页、只截 FlowWord 自己的窗口）：7 项通过
+  - 启动：主窗口、悬浮球、后台学习引擎；启动日志显示引擎约 0.86 秒就绪
+  - 查词：离线释义、音标、朗读与加入按钮
+  - 框选：GDI 截屏约 40–70 ms，框选层显示约 0.1 秒，结果卡出现并完成识别约 0.8–0.9 秒（含 0.42 秒飞入动画）；识别文字正确（Windows 中文识别器把 for 读成 f0 r，经随包英文识别复核后取正确结果）
+  - 结果卡：钉住、取消钉住、关闭
+  - 模型连接：引擎经主程序代理请求，接口不可达时返回中文提示
+  - 学习浏览器：自动注入划词组件，选中英文出现工具条；外部网页读不到 window.flowwordDesktop
+  - PDF 阅读页加载
+- **旧版数据迁移**：用旧版桌面数据目录的副本导出，导入隔离目录后核对模型配置（含已保存密钥）、快捷键、授权域名等设置已迁入，迁移文件导入后删除；用户本机迁移文件已放到原生版数据目录，首次启动导入。旧版数据目录未改动
+- **共享代码回归**：类型检查、55 文件 461 项单测通过；旧版 Electron 桌面专项 24 项通过（其框选在测试套件中改走系统缩略图约 1.8 秒，单独运行约 0.3 秒；该版本已由原生版取代）
+- **未验证**：真实快捷键按键与真实鼠标拖动框选（自动化用测试钩子按矩形完成框选）、真实模型译文、真实视频网站、高对比度与读屏、多显示器下结果卡跨屏、Visual Studio 图形界面里直接 F5 调试（已用同一 x64 配置命令行构建）
+
+# 全面优化第一期验证（2026-11-26）
+
+范围：[全面优化方案](docs/plans/full-optimization.md) 的 P0（动效、桌面悬浮球、桌面框选翻译）与 P1 中的结果卡统一、检查报告待审核 5 项
+
+- **自动化回归**：`tsc --noEmit`、55 文件 461 项 Vitest（新增 OCR 段落合并 5 项、结果卡布局 4 项）、生产构建、`npm run verify` 所列 26 组浏览器套件（含 18 项桥接测试）、`desktop:build` 与桌面 24 项专项全部通过。过程中 `wordbook-v06` 因窄屏筛选收起需先点「筛选」，已同步改测试；`hover` 一次因设置页保存时序失败，单独重跑通过；改完表达卡版式后重跑 features、knowledge、selection、learning-tools、ocr、panels 均通过
+- **桌面框选**：开发机实测按 Ctrl+Alt+F9 到冻结画面约 0.3 秒（首次与连续都在 0.29–0.31 秒，原系统缩略图方式约 2.6 秒）；松手到结果卡出现约 0.56 秒（含 0.42 秒飞入动画），本机 OCR 原文约 0.6 秒出现；桌面专项用自绘画面替换冻结截图后框选，核对结果卡显示图片、OCR 原文与受控模型译文，可钉住、关闭，框选层随交接收起
+- **桌面悬浮球**：桌面专项核对悬停展开 5 项菜单、移开收起、移动后弹性吸附左边缘并保存位置、锁定后不再移动；150% 缩放屏上移动后窗口尺寸保持 68px
+- **结果卡版式**：隔离浏览器巡检视频面板与划词卡无页面报错；用自绘图片与模拟模型驱动结果卡窗口截图核对：图片在最上方，原文带重点表达旁注，译文与表达卡依次排列，悬停时出现用法说明与认识 / 不认识
+- **快捷键**：`sites` 套件断言全新资料中 `Alt+Shift+K`、`Alt+Shift+J` 已自动绑定
+- **打包与本地更新**：便携 EXE 已重新打包（旧 `win-unpacked/resources/app.asar` 被系统占用，改为先打包到 `.cache/desktop-release` 再替换 EXE，并更新 `SHA256SUMS.txt`）；打包产物 24 项桌面专项与单文件便携包 3 项冒烟通过，`desktop/release/FlowWordData` 268 个文件逐一比对未变；已安装插件目录与新构建 630 个文件逐一一致，在隔离浏览器中加载成功，全新资料下快捷键为 Alt+Shift+K / J / I；用户浏览器内需手动重新加载扩展
+- **未验证**：真实系统按键触发框选、真实模型与真实网站、Windows 10、高对比度、读屏、多显示器下结果卡跨屏位置的完整组合；框选时自动识别窗口区域与 Windows 自带 OCR 未实现
+
+# 全盘功能检查（2026-11-26）
+
+范围：对照 [功能清单](FEATURE_LIST.md) 检查扩展与桌面端全部功能，结论与待审核事项见 [检查报告](docs/REVIEW_2026-11-26.md)
+
+- **自动化回归**：修复前后各跑一轮，每轮 `tsc --noEmit`、53 文件 452 项 Vitest、18 项桥接测试、生产构建、`npm run verify` 所列 26 组浏览器套件、`desktop:build` 与桌面 22 项专项，共 32 项全部通过
+- **实操巡检**：隔离 Chromium 加模拟模型，走视频面板（联网关闭与开启）、收藏表单、配置四页、快捷词本、查词、复习、划词工具条与译文卡、悬浮查词、弹窗、设置页、完整词本（列表、卡片、编辑、浅色、420px 窄屏）、PDF；无页面报错与控制台错误，400–420px 无横向溢出
+- **修复核对**：真实浏览器中确认联网关闭时表达区提示开启联网、打开配置与返回字幕均从顶部开始、划词工具条图标与按钮间距 8px、词本「单词 / 短语 / 语句」叫法统一且不重复，均无页面报错
+- **快捷键**：Chromium 156 全新资料中 `Alt+Shift+P`、`Alt+Shift+R` 不会自动绑定，`Alt+Shift+I` 正常；用扩展副本测得 `Alt+Shift+K/J/L/U/Y/S/E/O`、`Ctrl+Shift+Y` 可自动绑定。是否更换默认组合待用户决定，未改
+- **未验证**：真实模型、真实网站、Codex CLI 实调、Windows 10、高对比度、读屏、多显示器、桌面全局快捷键真实按键与朗读出声；本轮修复未同步到本机已安装的插件与桌面 EXE
+
 # 前端重新设计验证（2026-11-25）
 
 范围：扩展与桌面端全部界面按 Windows 11 原生应用重新设计，说明见 [设计文档](docs/design/fluent-redesign.md)

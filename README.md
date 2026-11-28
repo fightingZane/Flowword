@@ -1,14 +1,14 @@
-# FlowWord
+# FloWord
 
 **停一下，看懂这一句**
 
-FlowWord 是 Chrome / Edge 英语阅读助手：看视频时一键暂停看译文，读网页时划词翻译，收藏词句与来源，随时回看和复习。
+FloWord 是 Chrome / Edge 英语阅读助手：看视频时一键暂停看译文，读网页时划词翻译，收藏词句与来源，随时回看和复习。
 
 当前源码：**0.10.2** · Chrome Manifest V3 · WXT + React + TypeScript
 
-Windows 独立桌面版正在迁移，可常驻悬浮球、全局框选OCR，并在内置浏览器复用视频与网页学习功能。当前为预览版，功能验收情况见 [桌面迁移记录](docs/design/desktop-migration-status.md)，不能据此认为所有桌面功能已经完整验收
+Windows 桌面版已改为原生 WinUI 3 应用（[windows/](windows/README.md)）：一个主窗口加左侧导航，首次启动有引导；按 Ctrl+Alt+F9 约 0.1 秒冻结屏幕框选，松手后截图飞入竖长翻译卡；悬浮球可拖动、吸边、悬停出菜单。翻译、单词本、复习沿用扩展的同一套逻辑。
 
-[功能手册](docs/FEATURES.md) · [安装与使用](INSTALL.md) · [开发说明](docs/DEVELOPMENT.md) · [文档导航](docs/README.md) · [更新记录](CHANGELOG.md)
+[功能清单与开发区](FEATURE_LIST.md) · [功能手册](docs/FEATURES.md) · [安装与使用](INSTALL.md) · [开发说明](docs/DEVELOPMENT.md) · [文档导航](docs/README.md) · [更新记录](CHANGELOG.md)
 
 ## 0.10 视频、文字与图片学习
 
@@ -69,7 +69,7 @@ Windows 11 原生风格阅读卡片、紧凑词本与单卡复习。已授权普
 | 自定义外观 | 默认深色，支持多主题、字号、独立框尺寸、球颜色与自由定位 |
 | 框内模型设置 | 默认预填 DeepSeek，可修改兼容接口；配置时保留已有密钥 |
 
-默认快捷键：`Alt+Shift+P` 暂停/恢复，`Alt+Shift+R` 重听当前字幕，可在浏览器扩展快捷键页面改绑。
+默认快捷键：`Alt+Shift+K` 暂停/恢复，`Alt+Shift+J` 重听当前字幕，可在浏览器扩展快捷键页面改绑。
 
 ## 界面预览
 
@@ -77,15 +77,15 @@ Windows 11 原生风格阅读卡片、紧凑词本与单卡复习。已授权普
 
 ### 字幕学习面板
 
-![FlowWord 字幕学习面板](docs/assets/translation-panel.png)
+![FloWord 字幕学习面板](docs/assets/translation-panel.png)
 
 ### 词本与来源档案
 
-![FlowWord 来源档案和单词本](docs/assets/wordbook.png)
+![FloWord 来源档案和单词本](docs/assets/wordbook.png)
 
 ### 网页划词
 
-![FlowWord 网页划词，使用自编测试内容和模拟译文](docs/assets/web-selection.png)
+![FloWord 网页划词，使用自编测试内容和模拟译文](docs/assets/web-selection.png)
 
 ## 从源码运行
 
@@ -98,7 +98,7 @@ npm run build         # 生成生产扩展
 
 在 `chrome://extensions` 或 `edge://extensions` 开启开发者模式，选择“加载已解压的扩展程序”，加载 **`.output/chrome-mv3`**。
 
-打开有英文字幕的受支持视频页，在工具栏 FlowWord 中开启悬浮球。其他网站需要先在工具栏中为当前站点单独授权并刷新。详细配置见 [安装说明](INSTALL.md)。
+打开有英文字幕的受支持视频页，在工具栏 FloWord 中开启悬浮球。其他网站需要先在工具栏中为当前站点单独授权并刷新。详细配置见 [安装说明](INSTALL.md)。
 
 已安装用户应在**原加载路径**重新加载，避免因扩展 ID 改变而看不到原有数据。更换路径前先导出词本备份。
 
