@@ -26,7 +26,7 @@ try {
   log('一次全站开启即注入两个不同普通网站，无需逐站刷新，生产必选权限仍保持原范围');
   await settings.getByRole('button', { name: '文字学习', exact: true }).click();
   await settings.getByLabel('划词字号', { exact: true }).fill('20'); await settings.getByLabel('划词主题', { exact: true }).selectOption('blue');
-  await select(first); await first.getByRole('toolbar', { name: 'FlowWord 网页划词' }).waitFor();
+  await select(first); await first.getByRole('toolbar', { name: 'FloWord 网页划词' }).waitFor();
   const size = await first.locator('.fw-selection').evaluate((node) => getComputedStyle(node).fontSize); assert.equal(size, '20px');
   const appearance = await run.worker.evaluate(() => chrome.storage.local.get('flowword.appearance.v1')); assert.equal(appearance['flowword.appearance.v1'], undefined);
   log('划词字号与主题独立保存，不改原视频外观');

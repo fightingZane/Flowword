@@ -60,10 +60,10 @@ try {
   await run.worker.evaluate(() => { const original = globalThis.fetch; globalThis.fetch = (...args) => { globalThis.reviewFetchCount++; return original(...args); }; });
   await page.getByRole('button', { name: '开始复习', exact: true }).click(); await page.getByRole('button', { name: '查看中文答案', exact: true }).waitFor();
   assert.equal(await page.locator('.fw-review-answer').count(), 0); const forgotten = await page.locator('.fw-review-card h3').innerText();
-  await page.getByRole('button', { name: '查看中文答案', exact: true }).click(); assert.equal(await page.locator('.fw-review-answer').count(), 1); await page.getByRole('button', { name: '忘了', exact: true }).click();
-  for (let index = 0; index < 2; index++) { await page.getByRole('button', { name: '查看中文答案', exact: true }).click(); await page.getByRole('button', { name: '记住了', exact: true }).click(); }
+  await page.getByRole('button', { name: '查看中文答案', exact: true }).click(); assert.equal(await page.locator('.fw-review-answer').count(), 1); await page.getByRole('button', { name: '重来', exact: true }).click();
+  for (let index = 0; index < 2; index++) { await page.getByRole('button', { name: '查看中文答案', exact: true }).click(); await page.getByRole('button', { name: '良好', exact: true }).click(); }
   await page.locator('.fw-review-card h3').filter({ hasText: forgotten }).waitFor(); assert.equal(await page.locator('.fw-review-card h3').innerText(), forgotten);
-  await page.getByRole('button', { name: '查看中文答案', exact: true }).click(); await page.getByRole('button', { name: '忘了', exact: true }).click();
+  await page.getByRole('button', { name: '查看中文答案', exact: true }).click(); await page.getByRole('button', { name: '重来', exact: true }).click();
   await page.getByRole('heading', { name: '本次完成 3 条', exact: true }).waitFor();
   assert.equal(await run.worker.evaluate(() => globalThis.reviewFetchCount), fetchesBefore);
   const review = await rpc('FLOWWORD_BOOK_QUERY', { query: { status: 'learning', limit: 100 } }); assert.ok(review.entries.some((entry) => entry.review?.nextReviewAt || entry.review?.dueAt || entry.review?.due));
@@ -72,6 +72,7 @@ try {
   await page.getByRole('button', { name: '返回词本', exact: true }).first().click(); await page.screenshot({ path: 'test-results/wordbook-list-v06.png', fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 }); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false); await page.screenshot({ path: 'test-results/wordbook-narrow-v06.png', fullPage: true });
   await rpc('FLOWWORD_BOOK_IMPORT', { backup: { version: 1, entries: Array.from({ length: 65 }, (_, index) => ({ kind: 'word', text: `quick word ${index}`, translation: `分页测试释义 ${index}`, partOfSpeech: '名词', contexts: [], tags: [], examTags: [] })) } });
+  assert.equal(await page.getByLabel('标签筛选').isVisible(), false); const filterToggle = page.getByRole('button', { name: /^筛选/ }); assert.match(await filterToggle.innerText(), /筛选 · 1/); await filterToggle.click();   // 窄屏筛选默认收起，按钮显示已启用的筛选数
   await page.getByLabel('标签筛选').selectOption(''); await page.waitForFunction(() => document.querySelectorAll('.book-card').length === 40);
   await page.getByRole('navigation', { name: '词本分页' }).getByRole('button', { name: '下一页' }).click(); await page.waitForFunction(() => document.querySelectorAll('.book-card').length === 28);
   log('完整词本分页固定四十条，大词本下一页无全量渲染');
@@ -93,7 +94,7 @@ try {
   await videoPage.getByRole('button', { name: '开始词句复习 · 不调用模型', exact: true }).click(); await videoPage.getByRole('button', { name: '查看中文答案', exact: true }).waitFor();
   assert.match(await videoPage.locator('.fw-review-progress').innerText(), /1 \/ 10/);
   const quickReviewWord = await videoPage.locator('.fw-review-card h3').innerText();
-  await videoPage.getByRole('button', { name: '查看中文答案', exact: true }).click(); await videoPage.getByRole('button', { name: '有点模糊', exact: true }).click();
+  await videoPage.getByRole('button', { name: '查看中文答案', exact: true }).click(); await videoPage.getByRole('button', { name: '困难', exact: true }).click();
   await videoPage.waitForFunction(() => document.querySelector('flowword-ui')?.shadowRoot?.querySelector('.fw-review-progress')?.textContent.includes('2 / 10'));
   const quickGraded = await rpc('FLOWWORD_BOOK_QUERY', { query: { search: quickReviewWord, limit: 20 } }); assert.ok(quickGraded.entries.some((entry) => entry.text === quickReviewWord && entry.review?.lastGrade === 'uncertain'));
   await videoPage.screenshot({ path: 'test-results/quick-review-v06.png', fullPage: true }); await videoPage.close();

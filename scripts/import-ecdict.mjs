@@ -13,15 +13,19 @@ function* csvRows(text) {
   }
   if (cell || row.length) { row.push(cell); yield row; }
 }
-const source = await readFile('vendor/ecdict/ecdict.csv');
+const provenance = JSON.parse(await readFile('vendor/ecdict/source.json', 'utf8'));
+const source = await readFile(process.argv[2] ?? 'vendor/ecdict/ecdict.csv');
+const sourceSha256 = createHash('sha256').update(source).digest('hex');
+if (sourceSha256 !== provenance.sourceSha256) throw new Error('ECDICT 源文件哈希与固定版本不符');
 const rows = csvRows(source.toString('utf8')); const headers = rows.next().value;
 const entries = new Map();
 for (const row of rows) {
   const data = Object.fromEntries(headers.map((name, index) => [name, row[index] ?? '']));
   const word = data.word.trim().toLowerCase(); const rank = (value) => Number(value) > 0 && Number(value) <= 100000;
   if (!/^[a-z][a-z '\-]{0,79}$/.test(word) || !/[\u3400-\u9fff]/.test(data.translation) || !(rank(data.bnc) || rank(data.frq) || data.tag)) continue;
-  if (!entries.has(word)) entries.set(word, { translation: data.translation.replace(/\\n/g, '\n').slice(0, 1800), phonetic: data.phonetic.slice(0, 120) });
+  const exams = data.tag.toLowerCase().split(/\s+/).filter(tag => ['cet4', 'cet6', 'ky', 'ielts', 'toefl'].includes(tag));
+  if (!entries.has(word)) entries.set(word, { translation: data.translation.replace(/\\n/g, '\n').slice(0, 1800), phonetic: data.phonetic.slice(0, 120), ...(exams.length ? { exams: [...new Set(exams)] } : {}) });
 }
 await writeFile('vendor/ecdict/entries.json.gz', gzipSync(JSON.stringify(Object.fromEntries(entries)), { level: 9 }));
-await writeFile('vendor/ecdict/source.json', JSON.stringify({ repository: 'https://github.com/skywind3000/ECDICT', commit: 'bc015ed2e24a7abef49fc6dbbb7fe32c1dadaf8b', sourceSha256: createHash('sha256').update(source).digest('hex'), entries: entries.size, selection: 'BNC or contemporary rank <=100000, or tagged exam word; general reference senses' }, null, 2));
+await writeFile('vendor/ecdict/source.json', JSON.stringify({ ...provenance, entries: entries.size, examTags: ['cet4', 'cet6', 'ky', 'ielts', 'toefl'] }, null, 2) + '\n');
 console.log('Imported offline dictionary entries: ' + entries.size);

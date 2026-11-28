@@ -84,6 +84,7 @@ try {
   const commands = await run.worker.evaluate(() => chrome.commands.getAll());
   assert.ok(commands.some((item) => item.name === 'flowword-toggle')); assert.ok(commands.some((item) => item.name === 'flowword-repeat'));
   assert.ok(commands.some((item) => item.name === 'flowword-image'));
+  assert.equal(commands.find((item) => item.name === 'flowword-toggle')?.shortcut, 'Alt+Shift+K'); assert.equal(commands.find((item) => item.name === 'flowword-repeat')?.shortcut, 'Alt+Shift+J');   // 全新资料中默认组合确实自动绑定
   log('产物权限按站申请，YouTube 唯一静态注入，浏览器已登记三个快捷键');
   await run.context.route(origin + '/**', (route) => routeFixture(route, fixture));
   await run.context.route(deniedOrigin + '/**', (route) => routeFixture(route, fixture));
@@ -164,7 +165,8 @@ try {
   const endTime = await page.locator('#main').evaluate((video) => video.currentTime); assert.ok(endTime < 4.25, String(endTime));
   assert.equal(await state(), 'READY'); await command('toggle-playback'); assert.equal(await paused(), false);
   log('原生重听自己 seek/play 保留面板，按真实句末暂停且显式继续可用');
-  await seek(3, true); await command('toggle-playback'); await command('repeat-sentence');
+  await seek(3, true); await command('toggle-playback'); await until(async () => await state() === 'READY');
+  await command('repeat-sentence'); await until(async () => !await paused());
   await page.locator('#main').evaluate((video) => { video.currentTime = 7; });
   await until(async () => await state() === 'IDLE'); await page.waitForTimeout(400); assert.equal(await paused(), false);
   log('外部跳转立即取消重听，旧句末不会再暂停新时间位置');
@@ -233,6 +235,19 @@ try {
   await command('toggle-playback'); await page.locator('flowword-ui .fw-translation').filter({ hasText: '夹具译文' }).waitFor();
   assert.equal(await run.worker.evaluate(() => globalThis.fixtureCloudRequests.filter((item) => item.task === 'translate' && item.input.current === 'The current sentence explains an obscure reference.').length), 1);
   log('原生播放预译当前及下一句，用稳定前后语境命中点击缓存，不上传网址');
+
+  await page.getByText('字幕列表', { exact: true }).click();
+  await page.locator('.fw-subtitle-list').getByRole('button', { name: /A previous sentence/ }).click();
+  await page.waitForFunction(() => Math.abs(document.querySelector('#main').currentTime) < 0.25);
+  if (!await page.getByRole('button', { name: '逐句模式', exact: true }).isVisible()) await page.getByText('字幕列表', { exact: true }).click();
+  await page.getByRole('button', { name: '逐句模式', exact: true }).click();
+  await page.waitForFunction(() => { const video = document.querySelector('#main'); return video.paused && Math.abs(video.currentTime - 2) < 0.35; });
+  await page.keyboard.press('Space');
+  await page.waitForFunction(() => { const video = document.querySelector('#main'); return video.paused && Math.abs(video.currentTime - 4) < 0.35; });
+  const exitSentence = page.getByRole('button', { name: '退出逐句模式', exact: true });
+  if (!await exitSentence.isVisible()) await page.getByText('字幕列表', { exact: true }).click();
+  await exitSentence.click();
+  log('字幕列表跳转，逐句模式句末暂停，空格播放下一句');
 
   const dom = await run.context.newPage(); await dom.goto('https://www.youtube.com/watch?v=owned-dom-fixture');
   await dom.getByRole('button', { name: '暂停视频并捕获字幕' }).waitFor(); await dom.locator('#play').click();

@@ -70,7 +70,7 @@ try {
   const sentence = page.locator('flowword-ui').locator('.fw-sentence');
   const captured = await sentence.count() ? await sentence.innerText() : null;
   report.results.push({ case: '真实页面暂停与字幕捕获', before, after, captured, roundTripMs: Math.round(performance.now() - start),
-    panel: await page.getByRole('dialog', { name: 'FlowWord 字幕面板' }).innerText() });
+    panel: await page.getByRole('dialog', { name: 'FloWord 字幕面板' }).innerText() });
   await page.screenshot({ path: resolve('test-results/youtube-captured.png') });
   await page.getByRole('button', { name: '继续观看', exact: true }).click();
   report.results.push({ case: '显式继续播放', playing: await page.locator('#movie_player video.html5-main-video').evaluate((video) => !video.paused) });

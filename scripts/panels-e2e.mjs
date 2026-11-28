@@ -39,7 +39,7 @@ try {
     return chrome.tabs.sendMessage(tab.id, { type: 'FLOWWORD_PANEL_OPEN', view: 'book' });
   });
   assert.equal(panelOpened.ok, true);
-  await page.getByRole('dialog', { name: 'FlowWord 快捷单词本' }).waitFor();
+  await page.getByRole('dialog', { name: 'FloWord 快捷单词本' }).waitFor();
   await page.getByRole('button', { name: '关闭面板，保持视频暂停' }).click();
   await ball.click({ button: 'right' });
   await page.getByRole('button', { name: '云端模型与快捷键设置 ↗' }).click();

@@ -10,7 +10,7 @@ const manifest = JSON.parse(await readFile(`${built}/manifest.json`, 'utf8'));
 if (manifest.version !== metadata.version || manifest.manifest_version !== 3) throw new Error('构建版本与项目版本不一致，请先重新构建');
 if (relative(root, output).startsWith('..')) throw new Error('输出目录必须位于项目内');
 if (!/^\d+\.\d+\.\d+$/.test(metadata.version) || relative(resolve('release'), output).startsWith('..') || output === resolve('release')) throw new Error('扩展输出路径无效');
-if (JSON.stringify([...manifest.permissions].sort()) !== JSON.stringify(['activeTab', 'favicon', 'offscreen', 'scripting', 'storage'])) throw new Error('权限发生变化，先检查生产清单');
+if (JSON.stringify([...manifest.permissions].sort()) !== JSON.stringify(['activeTab', 'favicon', 'nativeMessaging', 'offscreen', 'scripting', 'storage'])) throw new Error('权限发生变化，先检查生产清单');
 if (manifest.host_permissions.some((host) => !['https://api.mymemory.translated.net/*', 'https://www.youtube.com/*'].includes(host))) throw new Error('必选站点范围发生变化');
 if (JSON.stringify([...(manifest.optional_host_permissions ?? [])].sort()) !== JSON.stringify(['http://*/*', 'https://*/*'])) throw new Error('按站授权的可选范围发生变化');
 if (manifest.content_scripts.some((entry) => entry.matches.some((match) => match !== 'https://www.youtube.com/*'))) throw new Error('站点范围不符合首版约定');
@@ -19,7 +19,7 @@ if (existing?.isSymbolicLink()) throw new Error('生成目录不能是符号链�
 await rm(output, { recursive: true, force: true });   // 已校验绝对路径，只重建项目内的生成目录
 await mkdir(output, { recursive: true });
 await cp(built, output, { recursive: true });
-for (const version of ['0.1.0', '0.2.0', '0.3.0', '0.3.1', '0.4.0', '0.5.0', '0.5.1', '0.6.0', '0.6.1', '0.7.0', '0.8.0', '0.9.0', '0.9.1', '0.9.2', '0.9.3', '0.10.0']) {
+for (const version of ['0.1.0', '0.2.0', '0.3.0', '0.3.1', '0.4.0', '0.5.0', '0.5.1', '0.6.0', '0.6.1', '0.7.0', '0.8.0', '0.9.0', '0.9.1', '0.9.2', '0.9.3', '0.10.0', '0.10.1']) {
   const previous = resolve(`release/FlowWord-${version}`);
   const previousInfo = await lstat(previous).catch(() => null);
   if (previousInfo) {

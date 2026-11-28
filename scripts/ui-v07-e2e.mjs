@@ -31,8 +31,8 @@ try {
   assert.ok((await book.locator('.book-direct-source').allTextContents()).every((text) => text.includes('回到原文') && !/\d+:\d\d/.test(text)));
   await book.getByRole('button', { name: '查看网页：Design notes and thoughtful decisions', exact: true }).click();
   await book.getByRole('button', { name: '导出当前网页', exact: true }).waitFor();
-  const webBackup = await downloadBackup('导出当前网页'); assert.equal(webBackup.version, 4); assert.equal(webBackup.archive.sources.length, 1); assert.ok(webBackup.archive.captures.every((capture) => capture.source.kind === 'web' && !('time' in capture) && !('end' in capture)));
-  log('新版暗绿真实词本、视频与网页分组、网页来源无虚构时间，v4按网页导出');
+  const webBackup = await downloadBackup('导出当前网页'); assert.equal(webBackup.version, 5); assert.equal(webBackup.archive.sources.length, 1); assert.ok(webBackup.archive.captures.every((capture) => capture.source.kind === 'web' && !('time' in capture) && !('end' in capture)));
+  log('新版暗绿真实词本、视频与网页分组、网页来源无虚构时间，v5按网页导出');
   const expression = book.locator('.book-card').filter({ has: book.getByRole('heading', { name: 'rule of thumb', exact: true }) });
   await expression.getByText('查看来源语境', { exact: true }).click(); await expression.getByRole('button', { name: '回到原文 ↗', exact: true }).waitFor();
   assert.equal(await expression.getByRole('button', { name: '听原句 ↗', exact: true }).count(), 0);
@@ -41,7 +41,7 @@ try {
   log('网页语境真实回到原文、没有听原句入口，独立释义仍可编辑');
   await book.getByRole('button', { name: '开始复习', exact: true }).click(); await book.getByRole('button', { name: '查看中文答案', exact: true }).waitFor();
   assert.equal(await book.locator('.fw-review-answer').count(), 0); assert.equal(await book.getByRole('button', { name: '听原句 ↗', exact: true }).count(), 0); assert.equal(await book.getByRole('button', { name: '回到原文 ↗', exact: true }).count(), 1);
-  await book.screenshot({ path: 'test-results/ui-v07-web-review.png', fullPage: true }); await book.getByRole('button', { name: '查看中文答案', exact: true }).click(); await book.getByRole('button', { name: '记住了', exact: true }).click();
+  await book.screenshot({ path: 'test-results/ui-v07-web-review.png', fullPage: true }); await book.getByRole('button', { name: '查看中文答案', exact: true }).click(); await book.getByRole('button', { name: '良好', exact: true }).click();
   await book.getByRole('button', { name: '返回词本', exact: true }).first().click();
   await book.getByRole('button', { name: /^全部收藏/ }).click(); await book.getByLabel('搜索单词本').fill('Camera design'); await book.waitForFunction(() => document.querySelectorAll('.book-card').length === 1); assert.equal(await book.locator('.book-card h2').innerText(), 'telephoto lens'); assert.match(await book.locator('.book-direct-source').innerText(), /1:05/);
   await book.getByLabel('搜索单词本').fill(''); await book.getByRole('button', { name: /^视频来源/ }).click(); await book.waitForFunction(() => document.querySelectorAll('.book-card').length === 1); assert.match(await book.locator('.book-card').innerText(), /telephoto lens/);
@@ -49,7 +49,7 @@ try {
   await book.getByRole('button', { name: /^全部收藏/ }).click(); await book.waitForFunction(() => document.querySelectorAll('.book-card').length === 3);
   await book.getByLabel('选择当前页全部条目').check(); await book.getByRole('button', { name: '批量分类', exact: true }).click(); await book.getByLabel('批量学习状态').selectOption('learning'); await book.getByRole('button', { name: '应用到所选条目', exact: true }).click(); await book.getByText('已更新 3 条收藏', { exact: true }).waitFor();
   await book.getByLabel('选择当前页全部条目').check(); await book.getByRole('button', { name: '删除所选', exact: true }).click(); await book.getByRole('button', { name: '撤销删除', exact: true }).click(); await book.getByText('已恢复 3 条收藏', { exact: true }).waitFor();
-  const backup = await downloadBackup('导出单词本'); assert.equal(backup.version, 4); await book.locator('input[type=file]').setInputFiles({ name: 'v4-backup.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(backup)) }); await book.getByText('已导入 3 条收藏', { exact: true }).waitFor();
+  const backup = await downloadBackup('导出单词本'); assert.equal(backup.version, 5); await book.locator('input[type=file]').setInputFiles({ name: 'v4-backup.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ ...backup, version: 4 })) }); await book.getByText('已导入 3 条收藏', { exact: true }).waitFor();
   const restored = await rpc('FLOWWORD_BOOK_EXPORT', { query: {} }); assert.equal(restored.backup.archive.sources.length, 2); assert.ok(restored.backup.archive.captures.filter((capture) => capture.source.kind === 'web').every((capture) => !('time' in capture) && !('videoId' in capture)));
   await book.getByLabel('词本显示方式').selectOption('cards'); await book.getByLabel('单词本主题').selectOption('rose'); await book.reload(); await book.waitForFunction(() => document.querySelector('.book')?.dataset.theme === 'rose' && document.querySelector('.book')?.dataset.layout === 'cards');
   await book.getByLabel('单词本主题').selectOption('dark'); await book.getByLabel('词本显示方式').selectOption('list'); await book.setViewportSize({ width: 1600, height: 1000 }); await book.waitForFunction(() => document.querySelector('html')?.dataset.bookTheme === 'dark' && document.querySelector('.book')?.dataset.layout === 'list'); await book.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));

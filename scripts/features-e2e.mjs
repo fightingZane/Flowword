@@ -67,7 +67,7 @@ try {
   log('放大默认字体，离线本地排序不上传，再次左键继续并关闭');
 
   await ball().click({ button: 'right' });
-  await page.getByRole('dialog', { name: 'FlowWord 配置框' }).waitFor();
+  await page.getByRole('dialog', { name: 'FloWord 配置框' }).waitFor();
   assert.equal(await pause(), false);
   await inputValue(page.getByLabel(/字体大小/), '20');
   assert.equal(await page.getByLabel('悬浮球定位').inputValue(), 'free');

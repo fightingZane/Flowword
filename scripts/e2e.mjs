@@ -15,8 +15,8 @@ let page;
 const pauseState = () => page.locator('video.html5-main-video').evaluate((video) => video.paused);
 const enable = (value) => run.worker.evaluate((enabled) => chrome.storage.local.set({ 'flowword.enabled.v1': enabled }), value);
 const ball = () => page.locator('flowword-ui').getByRole('button', { name: '暂停视频并捕获字幕' });
-const openBall = () => page.locator('flowword-ui').getByRole('button', { name: '收起 FlowWord 字幕面板' });
-const dialog = () => page.getByRole('dialog', { name: 'FlowWord 字幕面板' });
+const openBall = () => page.locator('flowword-ui').getByRole('button', { name: '收起 FloWord 字幕面板' });
+const dialog = () => page.getByRole('dialog', { name: 'FloWord 字幕面板' });
 async function ready() { await page.waitForFunction(() => document.querySelector('flowword-ui')?.shadowRoot?.querySelector('[data-phase="READY"]')); }
 async function idle() { await page.waitForFunction(() => document.querySelector('flowword-ui')?.shadowRoot?.querySelector('[data-phase="IDLE"]')); }
 async function setupPage() {
@@ -61,8 +61,8 @@ try {
   await page.mouse.up();
   assert.equal(await pauseState(), false);
   assert.equal(await dialog().count(), 0);
-  const dragged = await ball().boundingBox();
-  assert.equal(Math.round(dragged.x), 53);
+  const dragged = await ball().evaluate((element) => Number.parseFloat(element.style.left));
+  assert.equal(Math.round(dragged), 53);
   log('自由拖动保留网页内部位置且不误暂停、不打开面板');
   await page.waitForTimeout(200);
 
