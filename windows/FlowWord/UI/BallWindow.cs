@@ -21,7 +21,8 @@ internal sealed class BallWindow
     private readonly DispatcherQueueTimer busyTimer;
     private readonly DispatcherQueueTimer hoverTimer;
     private readonly DispatcherQueueTimer actionTimer;
-    private bool captureAction, checkingAction, capturing;
+    private SubtitleController.ClickAction clickAction = SubtitleController.ClickAction.Translate;
+    private bool checkingAction, capturing;
     private BallHint? hint;
 
     private Win32.POINT pressedAt;
@@ -230,7 +231,8 @@ internal sealed class BallWindow
     {
         if (State == "paused") return "点一下：继续播放";
         if (State == "busy") return "正在处理…";
-        if (captureAction)
+        if (clickAction == SubtitleController.ClickAction.Play) return "点一下：继续播放";
+        if (clickAction == SubtitleController.ClickAction.Capture)
         {
             return SubtitleController.NoVideoAction switch
             {
@@ -242,15 +244,15 @@ internal sealed class BallWindow
         return "点一下：暂停并翻译这一句字幕";
     }
 
-    // RefreshAction 记下前台窗口有没有视频，只用于悬停提示预告点击动作；图标平常保持 FW 标志
+    // RefreshAction 记下前台窗口的播放/暂停/无视频状态，只用于悬停提示与右键菜单预告动作；图标平常保持 FW 标志
     private async Task RefreshAction()
     {
         if (checkingAction || !Visible || State != "idle") return;
         checkingAction = true;
         try
         {
-            var value = await SubtitleController.UseCaptureAction();
-            if (!disposed) captureAction = value;
+            var value = await SubtitleController.PreviewClickAction();
+            if (!disposed) clickAction = value;
         }
         catch (Exception error) { App.Log(error); }
         finally { checkingAction = false; }
@@ -381,9 +383,10 @@ internal sealed class BallWindow
     private void ShowMenu()
     {
         var hover = GlobalText.HoverMode;
+        var pausedVideo = !App.Subtitles.IsActive && clickAction == SubtitleController.ClickAction.Play;
         var items = new List<(int, string, bool)>
         {
-            (1, App.Subtitles.IsActive ? "继续播放" : "暂停并翻译这一句字幕", false),
+            (1, App.Subtitles.IsActive || pausedVideo ? "继续播放" : "暂停并翻译这一句字幕", false),
             (16, "重读本句", false),
             (2, "框选翻译\t" + string.Join("+", Hotkeys.Display(App.Hotkeys.Shortcut("capture"))), false),
             (0, "", false),
@@ -397,6 +400,7 @@ internal sealed class BallWindow
             (0, "", false),
             (10, "锁定位置", Locked), (11, "设置", false), (12, "隐藏悬浮球", false),
         };
+        if (pausedVideo) items.Insert(1, (20, "翻译这一句（保持暂停）", false));
         if (LiveCaptionMode.ManualActive) items.Insert(items.FindIndex(item => item.Item1 == 14) + 1, (15, "字幕条点击穿透", LiveCaptionMode.ClickThrough));
         App.Host.ShowMenu(items, choice => _ = OnMenu(choice));
     }
@@ -406,6 +410,7 @@ internal sealed class BallWindow
         switch (choice)
         {
             case 1: await App.Subtitles.Toggle(); break;
+            case 20: await App.Subtitles.Toggle(captureWithoutVideo: false, forceTranslate: true); break;
             case 2: await Capture(); break;
             case 3: await GlobalText.Set("selection", !GlobalText.SelectionOn); App.Host.Balloon(GlobalText.SelectionOn ? "划词翻译已开启" : "划词翻译已关闭", GlobalText.SelectionOn ? "在任何程序里选中英文，松手处会出现翻译按钮。" : "可以随时在悬浮球菜单里重新开启。"); break;
             case 4: await GlobalText.Set("hover", GlobalText.HoverMode == "off" ? "plain" : "off"); App.Host.Balloon(GlobalText.HoverMode == "off" ? "悬浮查词已关闭" : "悬浮查词已开启", GlobalText.HoverMode == "off" ? "可以随时在悬浮球菜单里重新开启。" : "鼠标在英文单词上停一下就会显示释义。"); break;

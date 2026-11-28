@@ -25,7 +25,7 @@ internal sealed class VideoPage : AppPage
 
         root.Children.Add(Ui.Stack(4,
             Ui.Title("视频字幕"),
-            Ui.Body2("点悬浮球或按快捷键，暂停视频并看懂这一句。优先顺序：浏览器扩展 → 本地字幕文件 → 实时辅助字幕 → 画面识别兜底。")));
+            Ui.Body2("点悬浮球或按快捷键：视频在播时暂停并看懂这一句，视频已暂停时直接继续播放。优先顺序：浏览器扩展 → 本地字幕文件 → 实时辅助字幕 → 画面识别兜底。")));
 
         liveToggle = Ui.Button("开启听写模式", "\uE90A", async () => { await LiveCaptionMode.Toggle(); RefreshStatus(); }, accent: true);
         var actions = new WrapPanel { LineSpacing = 8 };

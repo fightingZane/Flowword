@@ -63,7 +63,10 @@ internal static class BrowserBridge
         int ClientId = 0,
         int? TabId = null,
         string Url = "",
-        string VideoKey = "");
+        string VideoKey = "",
+        bool Resumed = false);
+
+    public sealed record VideoProbe(bool? HasVideo, bool? Paused);
 
     private sealed class ClientSession
     {
@@ -647,6 +650,17 @@ internal static class BrowserBridge
             var reply = await SendAsync(client, request, timeoutMs);
             if (reply is null) continue;
             var handled = reply["handled"]?.GetValue<bool>() == true && reply["ok"]?.GetValue<bool>() == true;
+            // 新旧扩展兼容：旧版不认识 play-pause 时自动退回 toggle-playback
+            if (!handled && command == "play-pause" && IsUnknownCommand(reply))
+            {
+                request["command"] = "toggle-playback";
+                var fallback = await SendAsync(client, request, timeoutMs);
+                if (fallback is not null)
+                {
+                    reply = fallback;
+                    handled = reply["handled"]?.GetValue<bool>() == true && reply["ok"]?.GetValue<bool>() == true;
+                }
+            }
             var parsed = new CommandResult(
                 Connected: true,
                 Handled: handled,
@@ -662,11 +676,23 @@ internal static class BrowserBridge
                 ClientId: client.Id,
                 TabId: reply["tabId"] is JsonValue tv && tv.TryGetValue<int>(out var tab) ? tab : null,
                 Url: reply["url"]?.ToString() ?? "",
-                VideoKey: reply["videoKey"]?.ToString() ?? "");
+                VideoKey: reply["videoKey"]?.ToString() ?? "",
+                Resumed: reply["resumed"]?.GetValue<bool>() == true);
             if (handled) return parsed;
             lastFallback = parsed;
         }
         return lastFallback ?? new CommandResult(true, false, "timeout");
+    }
+
+    private static bool IsUnknownCommand(JsonObject reply)
+    {
+        var error = reply["error"]?.ToString() ?? "";
+        var reason = reply["reason"]?.ToString() ?? "";
+        return reason.Equals("unknown-command", StringComparison.OrdinalIgnoreCase)
+            || error.Contains("未知桌面请求", StringComparison.OrdinalIgnoreCase)
+            || error.Contains("未知快捷键", StringComparison.OrdinalIgnoreCase)
+            || error.Contains("未知命令", StringComparison.OrdinalIgnoreCase)
+            || error.Contains("unknown", StringComparison.OrdinalIgnoreCase);
     }
 
     // ContinueSourceAsync 让已连接的目标浏览器回到保存的视频；多个资料都在线时不猜选哪一个
@@ -679,17 +705,25 @@ internal static class BrowserBridge
         return reply ?? new JsonObject { ["ok"] = false, ["error"] = "浏览器未响应，请重试。" };
     }
 
-    // ProbeVideoAsync 查询目标浏览器标签页是否有视频；未授权或重名时保留未知状态
-    public static async Task<bool?> ProbeVideoAsync(string process, string title)
+    // ProbeStateAsync 查询目标浏览器标签页是否有视频及当前暂停状态；未授权或重名时保留未知状态
+    public static async Task<VideoProbe> ProbeStateAsync(string process, string title)
     {
-        if (title.Length == 0) return null;
+        if (title.Length == 0) return new VideoProbe(null, null);
         var clients = OrderedClients(process, null);
-        if (clients.Count == 0) return null;
+        if (clients.Count == 0) return new VideoProbe(null, null);
         var replies = await Task.WhenAll(clients.Select(client => SendAsync(client, new JsonObject { ["type"] = "probe", ["windowTitle"] = title }, 650)));
-        if (replies.Any(reply => reply?["handled"]?.GetValue<bool>() == true)) return true;
-        if (replies.Count(reply => reply?["reason"]?.ToString() == "no-video") == 1) return false;
-        return null;
+        var ready = replies.FirstOrDefault(reply => reply?["handled"]?.GetValue<bool>() == true);
+        if (ready is not null)
+        {
+            bool? paused = ready["paused"] is JsonValue pv && pv.TryGetValue<bool>(out var p) ? p : null;
+            return new VideoProbe(true, paused);
+        }
+        if (replies.Count(reply => reply?["reason"]?.ToString() == "no-video") == 1) return new VideoProbe(false, null);
+        return new VideoProbe(null, null);
     }
+
+    // ProbeVideoAsync 查询目标浏览器标签页是否有视频；未授权或重名时保留未知状态
+    public static async Task<bool?> ProbeVideoAsync(string process, string title) => (await ProbeStateAsync(process, title)).HasVideo;
 
     public static async Task<JsonObject> TestStatusAsync()
     {

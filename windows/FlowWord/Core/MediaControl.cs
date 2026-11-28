@@ -2,6 +2,8 @@ using Windows.Media.Control;
 
 namespace FlowWord.Core;
 
+internal enum PlaybackState { Unknown, Playing, Paused }
+
 // MediaControl 通过 Windows 系统媒体控制操作已与目标窗口匹配的本地媒体会话
 internal static class MediaControl
 {
@@ -12,7 +14,22 @@ internal static class MediaControl
         try { return manager ??= await GlobalSystemMediaTransportControlsSessionManager.RequestAsync(); } catch (Exception error) { App.Log(error); return null; }
     }
 
-    public static bool Playing(GlobalSystemMediaTransportControlsSession session) { try { return session.GetPlaybackInfo().PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing; } catch { return false; } }
+    public static PlaybackState State(GlobalSystemMediaTransportControlsSession? session)
+    {
+        if (session is null) return PlaybackState.Unknown;
+        try
+        {
+            return session.GetPlaybackInfo().PlaybackStatus switch
+            {
+                GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing => PlaybackState.Playing,
+                GlobalSystemMediaTransportControlsSessionPlaybackStatus.Paused => PlaybackState.Paused,
+                _ => PlaybackState.Unknown,
+            };
+        }
+        catch { return PlaybackState.Unknown; }
+    }
+
+    public static bool Playing(GlobalSystemMediaTransportControlsSession session) => State(session) == PlaybackState.Playing;
 
     // Matches 判断媒体会话是否来自 process 这个程序（例如 msedge、chrome、PotPlayerMini64）
     private static bool Matches(GlobalSystemMediaTransportControlsSession session, string process)

@@ -159,6 +159,23 @@ try {
   assert.equal((await command('toggle-playback')).ok, true); await until(async () => await state() === 'IDLE'); assert.equal(await paused(), false);
   log('生产命令消息暂停和恢复唯一主视频，原生英语字幕排除 metadata，前后句真实');
 
+  await seek(3, true);
+  const ppCapture = await command('play-pause');
+  assert.equal(ppCapture.ok, true); assert.equal(ppCapture.resumed, false);
+  await until(async () => await state() === 'READY'); assert.equal(await paused(), true);
+  assert.equal((await command('play-pause')).resumed, true);
+  await until(async () => await state() === 'IDLE'); assert.equal(await paused(), false);
+  await seek(3, false);
+  await command('toggle-playback'); await until(async () => await state() === 'READY');
+  const ppForcePlay = await command('play-pause');
+  assert.equal(ppForcePlay.ok, true); assert.equal(ppForcePlay.resumed, true);
+  await until(async () => await state() === 'IDLE'); assert.equal(await paused(), false);
+  await seek(3, false);
+  const ppDirectPlay = await command('play-pause');
+  assert.equal(ppDirectPlay.ok, true); assert.equal(ppDirectPlay.resumed, true);
+  assert.equal(await state(), 'IDLE'); assert.equal(await paused(), false);
+  log('桌面 play-pause 命令支持在播暂停翻译、手动暂停后收起并播放、未开面板直接播放');
+
   await seek(3, true); await command('toggle-playback'); await until(async () => await state() === 'READY');
   await command('repeat-sentence'); assert.equal(await paused(), false); assert.equal(await state(), 'READY');
   await page.waitForFunction(() => { const video = document.querySelector('#main'); return video.paused && video.currentTime >= 4; });

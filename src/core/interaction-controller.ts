@@ -177,12 +177,13 @@ export class InteractionController {
     }
   }
 
-  async resume(): Promise<void> {
+  async resume(play = false): Promise<void> {
     if (this.state.phase === 'RESUME') return;
     const operation = this.cancel();
     this.publish('RESUME');
     try {
-      if (this.pausedByUs && this.handle?.isCurrent()) await this.handle.play();
+      const target = this.handle?.isCurrent() ? this.handle : (play ? this.video.capture() : null);
+      if ((play || this.pausedByUs) && target?.isCurrent()) await target.play();
       if (operation !== this.operation) return;
       this.pausedByUs = false;
       this.handle = null;

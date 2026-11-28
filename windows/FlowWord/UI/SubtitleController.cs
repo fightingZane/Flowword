@@ -157,10 +157,13 @@ internal sealed class SubtitleController
         if (found is not null) await AddOcrLine(found, await GetPlayerPositionAsync(), observed: true);
     }
 
-    // 设置：native.subtitle = { rewind, browserBridge, localFiles, autoLiveCaptions, regions, files, offsets, players }
+    // 设置：native.subtitle = { rewind, browserBridge, localFiles, autoLiveCaptions, noVideoAction, pausedAction, regions, files, offsets, players }
     private static JsonObject Options => App.Settings.Get("native.subtitle") as JsonObject ?? new JsonObject();
     public static double RewindSeconds => Options["rewind"]?.GetValue<double>() is double value and > 0 ? value : 3;
     public static string NoVideoAction => Options["noVideoAction"]?.ToString() is "menu" or "hint" ? Options["noVideoAction"]!.ToString() : "capture";
+    public static string PausedAction => Options["pausedAction"]?.ToString() == "translate" ? "translate" : "play";
+
+    internal enum ClickAction { Translate, Play, Capture }
 
     private void OnExtensionPanelState(BrowserBridge.PanelState state)
     {
@@ -189,16 +192,17 @@ internal sealed class SubtitleController
         }
     }
 
-    // Toggle 悬浮球左键：按四档优先级暂停并获取完整这一句；已打开/已暂停时继续观看
-    public async Task Toggle(bool captureWithoutVideo = false)
+    // Toggle 悬浮球左键：播着就暂停并翻译这一句；停着默认继续播放（右键菜单可指定 forceTranslate 强制翻译）
+    public async Task Toggle(bool captureWithoutVideo = false, bool forceTranslate = false)
     {
         if (busy) return;
-        if (extensionControlled)
+        if (extensionControlled && !forceTranslate)
         {
             busy = true;
             try
             {
-                var res = await BrowserBridge.TryCommandAsync(process, title, "toggle-playback", extensionClientId, extensionTabId);
+                var res = await BrowserBridge.TryCommandAsync(process, title, "play-pause", extensionClientId, extensionTabId);
+                if (!res.Handled && res.Reason == "play-blocked" && res.Error.Length > 0) App.Host.Balloon(Brand.Name, res.Error);
                 extensionControlled = res.Handled && res.Paused;
                 if (!extensionControlled) extensionTabId = null;
             }
@@ -208,25 +212,26 @@ internal sealed class SubtitleController
         }
         if (CardOpen && following is not null) { await StopFollowing(pause: true); return; }
         if (CardOpen && looping is not null) { await StopLoop(); return; }
-        if (CardOpen) { await Resume(); return; }
+        if (CardOpen && !forceTranslate) { await Resume(); return; }
 
         busy = true; App.Ball?.SetState("busy");
         try
         {
-            await DispatchAsync(captureWithoutVideo);
+            await DispatchAsync(captureWithoutVideo, forceTranslate);
         }
         catch (Exception error) { App.Log(error); App.Host.Balloon("字幕翻译失败", error.Message); }
         finally { busy = false; App.Ball?.SetState(IsActive ? "paused" : "idle"); }
     }
 
-    // DispatchAsync 按「扩展 → 本地字幕文件 → 实时辅助字幕 → 画面识别」顺序分派
-    private async Task DispatchAsync(bool captureWithoutVideo)
+    // DispatchAsync 先看当前视频是否已暂停（暂停默认直接继续播放），否则按「扩展 → 本地字幕文件 → 实时辅助字幕 → 画面识别」分派
+    private async Task DispatchAsync(bool captureWithoutVideo, bool forceTranslate)
     {
         var hwnd = PickTarget();
         var proc = Win32.ProcessName(hwnd);
         var winTitle = hwnd != IntPtr.Zero ? DesktopLearningSource.WindowTitle(hwnd) : "";
         var reasonNote = "";
         var alreadyPaused = false;
+        var playWhenPaused = !forceTranslate && PausedAction == "play";
         BrowserBridge.CommandResult? authorization = null;
         if (captureWithoutVideo)
         {
@@ -248,9 +253,16 @@ internal sealed class SubtitleController
         {
             if (BrowserBridge.HasConnectedClient)
             {
-                var result = await BrowserBridge.TryCommandAsync(proc, winTitle, "toggle-playback");
+                var command = playWhenPaused ? "play-pause" : "toggle-playback";
+                var result = await BrowserBridge.TryCommandAsync(proc, winTitle, command);
                 if (result.Handled)
                 {
+                    if (result.Resumed)
+                    {
+                        extensionControlled = false;
+                        extensionTabId = null;
+                        return;
+                    }
                     target = hwnd;
                     process = proc;
                     title = result.Title.Length > 0 ? result.Title : winTitle;
@@ -263,6 +275,11 @@ internal sealed class SubtitleController
                     extensionClientId = result.ClientId;
                     extensionTabId = result.TabId;
                     RecordBrowserSource(proc, result);
+                    return;
+                }
+                if (result.Reason == "play-blocked" && result.Error.Length > 0)
+                {
+                    App.Host.Balloon(Brand.Name, result.Error);
                     return;
                 }
                 alreadyPaused = result.AlreadyPaused;
@@ -279,13 +296,36 @@ internal sealed class SubtitleController
             }
         }
 
+        // 其余窗口（本地播放器、未连扩展的浏览器、听写模式）：视频已暂停且设置为继续播放时直接恢复播放，不弹卡片
+        PlayerLink.Session? prefetchedSession = null;
+        if (playWhenPaused)
+        {
+            if (BrowserBridge.IsBrowserProcess(proc))
+            {
+                var smtcTask = MediaControl.ForWindow(hwnd, winTitle);
+                var smtc = await Task.WhenAny(smtcTask, Task.Delay(300)) == smtcTask ? await smtcTask : null;
+                if (MediaControl.State(smtc) == PlaybackState.Paused && await MediaControl.Resume(smtc)) return;
+            }
+            else
+            {
+                var connectTask = PlayerLink.ConnectAsync(hwnd, proc);
+                prefetchedSession = await Task.WhenAny(connectTask, Task.Delay(300)) == connectTask ? await connectTask : null;
+                if (prefetchedSession is { Connected: true })
+                {
+                    var stateTask = prefetchedSession.PlaybackAsync();
+                    var state = await Task.WhenAny(stateTask, Task.Delay(300)) == stateTask ? await stateTask : PlaybackState.Unknown;
+                    if (state == PlaybackState.Paused && await prefetchedSession.PlayAsync()) return;
+                }
+            }
+        }
+
         // 若用户显式开启了「听写模式」字幕条，直接走听写模式
         if (LiveCaptionMode.ManualActive && await LiveCaptionMode.OpenSentence(this)) return;
 
         // 档位 2：本地视频读同名字幕文件或内嵌文字轨道 + 播放器接口
         if (!BrowserBridge.IsBrowserProcess(proc) || SubtitleFiles.SavedFile(proc, winTitle) is not null)
         {
-            var session = await PlayerLink.ConnectAsync(hwnd, proc);
+            var session = prefetchedSession ?? await PlayerLink.ConnectAsync(hwnd, proc);
             var mediaTitle = session.Title.Length > 0 ? session.Title : winTitle;
             var track = SubtitleFiles.ResolveForWindow(hwnd, proc, mediaTitle, session.FilePath);
             if (track is not null)
@@ -348,6 +388,51 @@ internal sealed class SubtitleController
         RecordBrowserSource(sourceProcess, result);
         App.Ball?.SetState(IsActive ? "paused" : "idle");
     }
+
+    // PreviewClickAction 给悬浮球悬停提示与右键菜单预告点击动作：继续播放 / 暂停并翻译 / 框选
+    internal static async Task<ClickAction> PreviewClickAction()
+    {
+        var hwnd = PickTarget();
+        if (hwnd == IntPtr.Zero) return LiveCaptionMode.ManualActive ? ClickAction.Translate : ClickAction.Capture;
+        var process = Win32.ProcessName(hwnd);
+        var title = DesktopLearningSource.WindowTitle(hwnd);
+        var browser = BrowserBridge.IsBrowserProcess(process);
+        var playWhenPaused = PausedAction == "play";
+
+        if (browser)
+        {
+            var probe = await BrowserBridge.ProbeStateAsync(process, title);
+            if (probe.HasVideo == true)
+                return playWhenPaused && probe.Paused == true ? ClickAction.Play : ClickAction.Translate;
+            if (probe.HasVideo == false)
+                return HasManualVideoHint(process, title) ? ClickAction.Translate : ClickAction.Capture;
+            var smtc = await MediaControl.ForWindow(hwnd, title);
+            if (smtc is not null)
+                return playWhenPaused && MediaControl.State(smtc) == PlaybackState.Paused ? ClickAction.Play : ClickAction.Translate;
+            return HasManualVideoHint(process, title) ? ClickAction.Translate : ClickAction.Capture;
+        }
+
+        var connectTask = PlayerLink.ConnectAsync(hwnd, process);
+        var session = await Task.WhenAny(connectTask, Task.Delay(300)) == connectTask ? await connectTask : null;
+        if (session is { Connected: true })
+        {
+            if (playWhenPaused)
+            {
+                var stateTask = session.PlaybackAsync();
+                var state = await Task.WhenAny(stateTask, Task.Delay(300)) == stateTask ? await stateTask : PlaybackState.Unknown;
+                if (state == PlaybackState.Paused) return ClickAction.Play;
+            }
+            return ClickAction.Translate;
+        }
+        if (PlayerLink.IsKnownPlayer(process) || HasManualVideoHint(process, title)) return ClickAction.Translate;
+        return ClickAction.Capture;
+    }
+
+    private static bool HasManualVideoHint(string process, string title) =>
+        LiveCaptionMode.ManualActive
+        || SubtitleFiles.SavedFile(process, title) is not null
+        || Options["regions"]?[$"{process}|full"] is not null
+        || Options["regions"]?[$"{process}|window"] is not null;
 
     // UseCaptureAction 给悬浮球显示当前点击动作；字幕卡打开时仍保留继续播放等原动作
     internal static Task<bool> UseCaptureAction() => CaptureActionForWindow(PickTarget());
@@ -1134,14 +1219,22 @@ internal sealed class SubtitleController
         var proc = Win32.ProcessName(hwnd);
         if (BrowserBridge.IsBrowserProcess(proc))
         {
-            var res = await BrowserBridge.TryCommandAsync(proc, DesktopLearningSource.WindowTitle(hwnd), "toggle-playback");
+            var res = await BrowserBridge.TryCommandAsync(proc, DesktopLearningSource.WindowTitle(hwnd), "play-pause");
             if (res.Handled)
             {
+                if (res.Resumed)
+                {
+                    extensionControlled = false;
+                    extensionTabId = null;
+                    App.Ball?.SetState("idle");
+                    return;
+                }
                 process = proc; title = res.Title;
                 extensionControlled = res.Paused; extensionClientId = res.ClientId; extensionTabId = res.TabId;
                 App.Ball?.SetState(res.Paused ? "paused" : "idle");
                 RecordBrowserSource(proc, res);
             }
+            else if (res.Reason == "play-blocked" && res.Error.Length > 0) App.Host.Balloon(Brand.Name, res.Error);
             else App.Host.Balloon("无法控制浏览器视频", DescribeBridgeFallback(res.Reason));
             return;
         }

@@ -12,7 +12,7 @@ internal sealed class HelpPage : AppPage
         var capture = Ui.Body2("");
         void CaptureText() => capture.Text = "按 " + string.Join(" + ", Core.Hotkeys.Display(App.Hotkeys.Shortcut("capture"))) + "，或在悬浮球右键菜单选「框选翻译」。拖动框住英文，松手后截图会飞进一张结果卡：上面是截图，下面是原文、译文和值得记住的表达。卡片大小按内容自动适配，也可以拖边或右下角改大小；点钉住可以一直留在屏幕上。";
         CaptureText(); App.Hotkeys.Changed += () => DispatcherQueue.TryEnqueue(CaptureText);
-        root.Children.Add(Step("1", "看视频：点悬浮球暂停并翻译这一句", Ui.Body2("在任何播放器或网页（Edge、Chrome、B 站、YouTube、本地播放器）看带英文字幕的视频时，左键点一下悬浮球：视频暂停，弹出这一句字幕的原文、译文和重点表达；再点一次悬浮球或「继续观看」接着播放。认不准字幕位置时，在字幕卡或悬浮球菜单里「框选字幕位置」框一次，这个程序以后都按这个位置识别。"), ""));
+        root.Children.Add(Step("1", "看视频：悬浮球当播放键兼字幕翻译", Ui.Body2("在任何播放器或网页（Edge、Chrome、B 站、YouTube、本地播放器）看带英文字幕的视频时，左键点一下悬浮球：播放中会暂停并弹出这一句字幕的原文、译文和重点表达；视频已暂停（无论谁停的）时点一下直接继续播放。停着时想先看译文，可在悬浮球右键菜单点「翻译这一句（保持暂停）」。"), ""));
         root.Children.Add(Step("2", "划词翻译、悬浮查词", Ui.Body2("在任何程序里选中英文（拖选或双击），松手处出现「翻译」按钮，点一下展开划词卡。鼠标在英文单词上停一下，旁边显示音标和释义，可直接加入单词本。两项都能在悬浮球右键菜单里一键开关。"), ""));
         root.Children.Add(Step("3", "框选屏幕上的任何英文", capture, ""));
         root.Children.Add(Step("4", "查词、收藏与复习", Ui.Body2("顶部搜索框或「查词与翻译」页可以查单词、翻译整句。任何结果里点「加入」就进单词本；「复习」页每轮最多 10 个，空格看答案，按 1 / 2 / 3 评分，系统按记忆曲线安排下次时间。"), ""));

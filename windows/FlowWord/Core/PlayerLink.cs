@@ -65,22 +65,35 @@ internal static class PlayerLink
             }
         }
 
-        public async Task<bool> IsPlayingAsync()
+        public async Task<PlaybackState> PlaybackAsync()
         {
             switch (Kind)
             {
                 case "mpv":
-                    return (await MpvCommandAsync(MpvPipe, new JsonArray("get_property", "pause")))?["data"]?.GetValue<bool>() == false;
+                    return (await MpvCommandAsync(MpvPipe, new JsonArray("get_property", "pause")))?["data"] is JsonValue mv && mv.TryGetValue<bool>(out var mpPaused)
+                        ? (mpPaused ? PlaybackState.Paused : PlaybackState.Playing)
+                        : PlaybackState.Unknown;
                 case "mpc":
-                    return (await MpcVariablesAsync(Port))?.TryGetValue("state", out var state) == true && state == "2";
+                    if ((await MpcVariablesAsync(Port))?.TryGetValue("state", out var state) == true)
+                        return state == "2" ? PlaybackState.Playing : state == "1" ? PlaybackState.Paused : PlaybackState.Unknown;
+                    return PlaybackState.Unknown;
                 case "vlc":
-                    return string.Equals((await VlcStatusAsync(Port, Password))?["state"]?.ToString(), "playing", StringComparison.OrdinalIgnoreCase);
+                {
+                    var vlcState = (await VlcStatusAsync(Port, Password))?["state"]?.ToString();
+                    if (string.Equals(vlcState, "playing", StringComparison.OrdinalIgnoreCase)) return PlaybackState.Playing;
+                    if (string.Equals(vlcState, "paused", StringComparison.OrdinalIgnoreCase)) return PlaybackState.Paused;
+                    return PlaybackState.Unknown;
+                }
                 case "potplayer":
-                    return PotGetState(Window) is int ps ? ps == 2 : (Smtc is not null && MediaControl.Playing(Smtc));
+                    return PotGetState(Window) is int ps
+                        ? (ps == 2 ? PlaybackState.Playing : ps == 1 ? PlaybackState.Paused : PlaybackState.Unknown)
+                        : MediaControl.State(Smtc);
                 default:
-                    return Smtc is not null && MediaControl.Playing(Smtc);
+                    return MediaControl.State(Smtc);
             }
         }
+
+        public async Task<bool> IsPlayingAsync() => await PlaybackAsync() == PlaybackState.Playing;
 
         public async Task<bool> PauseAsync()
         {

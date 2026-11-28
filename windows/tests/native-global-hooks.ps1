@@ -406,7 +406,13 @@ child.stdout.on('data', (chunk) => {
     buf = buf.subarray(4 + len);
     received.push(msg);
     if (msg.type === 'command') {
-      send({ type: 'reply', id: msg.id, ok: true, handled: true, paused: true, phase: 'READY', text: 'So I bought more than we originally planned.', start: 10.2, end: 13.8, tabId: 42, title: 'Bridge Test Video' });
+      if (msg.command === 'play-pause' && msg.windowTitle && msg.windowTitle.includes('Legacy Fallback')) {
+        send({ type: 'reply', id: msg.id, ok: false, error: '未知桌面请求' });
+      } else if (msg.command === 'play-pause') {
+        send({ type: 'reply', id: msg.id, ok: true, handled: true, paused: false, resumed: true, phase: 'IDLE', text: '', tabId: 42, title: 'Bridge Test Video' });
+      } else {
+        send({ type: 'reply', id: msg.id, ok: true, handled: true, paused: true, phase: 'READY', text: 'So I bought more than we originally planned.', start: 10.2, end: 13.8, tabId: 42, title: 'Bridge Test Video' });
+      }
     }
     fs.writeFileSync(logFile, JSON.stringify({ received, waitingReceived, waitingAlive }));
   }
@@ -428,6 +434,14 @@ setTimeout(() => { child.kill(); waiting.kill(); process.exit(0); }, 15000);
     $bCmd = Hook @{ type = 'bridge-command'; process = 'msedge'; windowTitle = 'Bridge Test Video - Microsoft Edge'; command = 'toggle-playback' } 15
     if (-not $bCmd.ok -or -not $bCmd.handled -or $bCmd.text -ne 'So I bought more than we originally planned.' -or $bCmd.tabId -ne 42) {
       throw "原生消息命令转发失败：$($bCmd | ConvertTo-Json -Compress)"
+    }
+    $bPlay = Hook @{ type = 'bridge-command'; process = 'msedge'; windowTitle = 'Bridge Test Video - Microsoft Edge'; command = 'play-pause' } 15
+    if (-not $bPlay.ok -or -not $bPlay.handled -or -not $bPlay.resumed -or $bPlay.paused) {
+      throw "play-pause 往返失败：$($bPlay | ConvertTo-Json -Compress)"
+    }
+    $bLegacy = Hook @{ type = 'bridge-command'; process = 'msedge'; windowTitle = 'Legacy Fallback - Microsoft Edge'; command = 'play-pause' } 15
+    if (-not $bLegacy.ok -or -not $bLegacy.handled -or $bLegacy.text -ne 'So I bought more than we originally planned.') {
+      throw "旧扩展不认识 play-pause 时未自动退回 toggle-playback：$($bLegacy | ConvertTo-Json -Compress)"
     }
     $deadline = (Get-Date).AddSeconds(8); $bLog = $null
     while ((Get-Date) -lt $deadline) {

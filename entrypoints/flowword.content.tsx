@@ -480,8 +480,14 @@ export default defineContentScript({
           } catch (error) { return { ok: false, error: error instanceof Error ? error.message : '来源重听失败' }; }
         })();
       }
-      if (message.type === 'FLOWWORD_PING') return Promise.resolve({ type: 'FLOWWORD_STATUS', isVideoPage: Boolean(pageKey()), enabled: settings.enabled,
-        phase: controller.getSnapshot().phase, version: browser.runtime.getManifest().version, title: document.title, url: location.href } satisfies PageStatus & { title: string; url: string });
+      if (message.type === 'FLOWWORD_PING') {
+        const currentVideo = boundVideo ?? videos.current();
+        return Promise.resolve({
+          type: 'FLOWWORD_STATUS', isVideoPage: Boolean(pageKey()), enabled: settings.enabled,
+          phase: controller.getSnapshot().phase, paused: currentVideo ? currentVideo.paused : undefined,
+          version: browser.runtime.getManifest().version, title: document.title, url: location.href,
+        } satisfies PageStatus & { title: string; url: string; paused?: boolean });
+      }
       if (message.type === 'FLOWWORD_PAGE_READER' && 'mode' in message) {
         const mode = message.mode;
         if (mode !== 'bilingual' && mode !== 'chinese' && mode !== 'paragraph' && mode !== 'off') return Promise.resolve({ ok: false });
@@ -505,13 +511,34 @@ export default defineContentScript({
         if (!settings.enabled || !pageKey()) return { ok: false, reason: !settings.enabled ? 'disabled' : 'no-video', error: '请先开启悬浮球并打开受支持的视频页面' };
         const fromDesktop = 'desktop' in message && message.desktop === true;
         try {
+          let resumed = false;
           if (message.command === 'repeat-sentence') await repeatSentence();
           else if (message.command === 'toggle-playback') {
             if (controller.getSnapshot().phase === 'IDLE' && !controller.getSnapshot().canResume) await controller.capture(settings.offset);
             else await controller.resume();
+          } else if (message.command === 'play-pause') {
+            const snap = controller.getSnapshot();
+            if (snap.phase !== 'IDLE' || snap.canResume) {
+              await controller.resume(true);
+              const after = controller.getSnapshot();
+              if (after.phase === 'ERROR') return { ok: false, reason: 'play-blocked', error: after.error || '浏览器未允许恢复播放，请点击视频的播放按钮' };
+              resumed = true;
+            } else {
+              const currentVideo = boundVideo ?? videos.current();
+              if (currentVideo?.paused) {
+                try {
+                  await currentVideo.play();
+                  resumed = true;
+                } catch {
+                  return { ok: false, reason: 'play-blocked', error: '浏览器未允许恢复播放，请点击视频的播放按钮' };
+                }
+              } else {
+                await controller.capture(settings.offset);
+              }
+            }
           } else return { ok: false, error: '未知快捷键操作' };
           const state = controller.getSnapshot();
-          if (fromDesktop && message.command === 'toggle-playback' && state.phase === 'ERROR' && !state.context) {
+          if (fromDesktop && (message.command === 'toggle-playback' || message.command === 'play-pause') && state.phase === 'ERROR' && !state.context) {
             const errorText = state.error || '当前视频没有可读英文字幕';
             const alreadyPaused = state.canResume;
             controller.close();
@@ -522,6 +549,7 @@ export default defineContentScript({
             ok: true,
             phase: state.phase,
             paused: state.phase !== 'IDLE' && state.phase !== 'RESUME',
+            resumed,
             text: state.context?.text ?? '',
             start: range?.start,
             end: range?.end,

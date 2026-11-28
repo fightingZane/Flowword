@@ -193,7 +193,7 @@ internal static class TestHooks
                 return new JsonObject
                 {
                     ["ok"] = res.Handled, ["connected"] = res.Connected, ["handled"] = res.Handled, ["reason"] = res.Reason,
-                    ["paused"] = res.Paused, ["phase"] = res.Phase, ["text"] = res.Text, ["start"] = res.Start, ["end"] = res.End,
+                    ["paused"] = res.Paused, ["resumed"] = res.Resumed, ["phase"] = res.Phase, ["text"] = res.Text, ["start"] = res.Start, ["end"] = res.End,
                     ["title"] = res.Title, ["error"] = res.Error, ["clientId"] = res.ClientId, ["tabId"] = res.TabId,
                 };
             }

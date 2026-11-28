@@ -122,6 +122,23 @@ describe('暂停归属和显式状态机', () => {
     await controller.resume();
     expect(handle.play).not.toHaveBeenCalled();
   });
+  it('显式 resume(true) 时即使原本暂停也会恢复播放，句柄失效时播放当前视频', async () => {
+    const { controller, handle, video, invalidate } = setup(true);
+    await controller.capture();
+    expect(controller.getSnapshot().canResume).toBe(false);
+    await controller.resume(true);
+    expect(handle.play).toHaveBeenCalledOnce();
+    expect(controller.getSnapshot().phase).toBe('IDLE');
+
+    await controller.capture();
+    invalidate();
+    const fresh: VideoHandle = { key: 'fresh', time: 1, paused: true, pause: vi.fn(), play: vi.fn(async () => {}), isCurrent: () => true };
+    video.capture.mockReturnValue(fresh);
+    await controller.resume(true);
+    expect(fresh.play).toHaveBeenCalledOnce();
+    expect(controller.getSnapshot().phase).toBe('IDLE');
+    controller.dispose();
+  });
   it('没有字幕时仍能继续观看', async () => {
     const { controller, subtitles, handle } = setup();
     subtitles.capture.mockImplementation(() => { throw new Error('无字幕'); });

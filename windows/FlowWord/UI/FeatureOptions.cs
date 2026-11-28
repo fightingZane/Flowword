@@ -98,12 +98,25 @@ internal static class FeatureOptions
             "没有视频时点悬浮球", 190,
             ("capture", "框选翻译（默认）"), ("menu", "弹出操作菜单"), ("hint", "只提示没有视频"));
 
+        var pausedAction = BoundCombo(
+            "native.subtitle",
+            () => SubtitleController.PausedAction,
+            async value =>
+            {
+                var options = (App.Settings.Get("native.subtitle") as JsonObject)?.DeepClone() as JsonObject ?? new JsonObject();
+                options["pausedAction"] = value;
+                await App.Settings.Set("native.subtitle", options);
+            },
+            "视频已暂停时点悬浮球", 190,
+            ("play", "继续播放（默认）"), ("translate", "翻译这一句"));
+
         var rows = new List<UIElement>
         {
             Ui.SettingRow("\uE7C9", "显示悬浮球", "隐藏后仍可用托盘图标和快捷键", BallToggle("visible", true, "显示悬浮球")),
             Ui.SettingRow("\uE90D", "松手吸边", "拖动后自动吸到屏幕左右边缘", BallToggle("snap", true, "松手吸边")),
             Ui.SettingRow("\uE72E", "锁定位置", "防止误拖动", BallToggle("locked", false, "锁定位置")),
-            Ui.SettingRow("\uE7A8", "没有视频时点悬浮球", "有视频（含暂停）取整句字幕；当前窗口没有视频时按此处设定处理", noVideo),
+            Ui.SettingRow("\uE768", "视频已暂停时点悬浮球", "视频在播时暂停并翻译这一句；已暂停时按此处设定处理（右键菜单随时可翻译）", pausedAction),
+            Ui.SettingRow("\uE7A8", "没有视频时点悬浮球", "有视频时控制播放或翻译字幕；当前窗口没有视频时按此处设定处理", noVideo),
             Ui.SettingRow("\uE774", "1. 连接浏览器扩展", "默认开启、自动连接：Edge / Chrome 视频直接交给 FloWord 扩展读取整句与重读本句", SubtitleBridgeToggle()),
             Ui.SettingRow("\uE8E5", "2. 本地视频读字幕文件", "优先读同目录 .srt / .vtt / .ass 与 MKV / MP4 内嵌文字轨道，复用扩展组句规则", SubtitleFlagToggle("localFiles", true, "本地视频读字幕文件")),
             Ui.SettingRow("\uE90A", "3. 悬浮球自动听写（后台实时辅助字幕）", "默认关闭。开启后有媒体播放时在后台运行 Windows 实时辅助字幕（移出屏幕），无字幕视频也能整句捕获", SubtitleAutoLiveToggle()),

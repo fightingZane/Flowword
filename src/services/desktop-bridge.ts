@@ -18,7 +18,7 @@ interface BridgeRequest {
   id?: number;
   type?: string;
   windowTitle?: string;
-  command?: 'toggle-playback' | 'repeat-sentence';
+  command?: 'toggle-playback' | 'repeat-sentence' | 'play-pause';
   tabId?: number;
   source?: unknown;
   version?: string;
@@ -30,6 +30,7 @@ interface ContentPing {
   isVideoPage?: boolean;
   enabled?: boolean;
   phase?: string;
+  paused?: boolean;
   title?: string;
   url?: string;
 }
@@ -118,6 +119,7 @@ interface TabProbeResult {
   title?: string;
   url?: string;
   phase?: string;
+  paused?: boolean;
 }
 
 // resolveTargetTab 找到与桌面目标浏览器窗口对应的活动标签页，并检查扩展视频能力
@@ -127,7 +129,7 @@ async function resolveTargetTab(windowTitle = '', preferredTabId?: number): Prom
     if (ping && (!windowTitle || titleMatches(windowTitle, ping.title || ''))) {
       if (!ping.enabled) return { handled: false, reason: 'disabled', tabId: preferredTabId, title: ping.title, url: ping.url, phase: ping.phase };
       if (!ping.isVideoPage) return { handled: false, reason: 'no-video', tabId: preferredTabId, title: ping.title, url: ping.url, phase: ping.phase };
-      return { handled: true, reason: 'ready', tabId: preferredTabId, title: ping.title, url: ping.url, phase: ping.phase };
+      return { handled: true, reason: 'ready', tabId: preferredTabId, title: ping.title, url: ping.url, phase: ping.phase, paused: typeof ping.paused === 'boolean' ? ping.paused : undefined };
     }
     return { handled: false, reason: 'no-tab' };
   }
@@ -152,7 +154,7 @@ async function resolveTargetTab(windowTitle = '', preferredTabId?: number): Prom
   if (exact && exact.ping) {
     if (!exact.ping.enabled) return { handled: false, reason: 'disabled', tabId: exact.tab.id, title: exact.pageTitle, url: exact.ping.url || exact.tab.url, phase: exact.ping.phase };
     if (!exact.ping.isVideoPage) return { handled: false, reason: 'no-video', tabId: exact.tab.id, title: exact.pageTitle, url: exact.ping.url || exact.tab.url, phase: exact.ping.phase };
-    return { handled: true, reason: 'ready', tabId: exact.tab.id, title: exact.pageTitle, url: exact.ping.url || exact.tab.url, phase: exact.ping.phase };
+    return { handled: true, reason: 'ready', tabId: exact.tab.id, title: exact.pageTitle, url: exact.ping.url || exact.tab.url, phase: exact.ping.phase, paused: typeof exact.ping.paused === 'boolean' ? exact.ping.paused : undefined };
   }
 
   // 标题命中了某个未注入脚本的标签（例如网站未授权）
@@ -169,7 +171,7 @@ async function resolveTargetTab(windowTitle = '', preferredTabId?: number): Prom
     if (windowTitle) return { handled: false, reason: 'no-tab', title: windowTitle };
     if (!focused.ping.enabled) return { handled: false, reason: 'disabled', tabId: focused.tab.id, title: focused.pageTitle, url: focused.ping.url, phase: focused.ping.phase };
     if (!focused.ping.isVideoPage) return { handled: false, reason: 'no-video', tabId: focused.tab.id, title: focused.pageTitle, url: focused.ping.url, phase: focused.ping.phase };
-    return { handled: true, reason: 'ready', tabId: focused.tab.id, title: focused.pageTitle, url: focused.ping.url, phase: focused.ping.phase };
+    return { handled: true, reason: 'ready', tabId: focused.tab.id, title: focused.pageTitle, url: focused.ping.url, phase: focused.ping.phase, paused: typeof focused.ping.paused === 'boolean' ? focused.ping.paused : undefined };
   }
 
   return { handled: false, reason: 'not-authorized', tabId: focused?.tab.id, title: focused?.pageTitle || windowTitle };
@@ -239,7 +241,7 @@ async function handleRequest(message: BridgeRequest): Promise<void> {
       reply({ ok: true });
       return;
     }
-    if (message.type === 'command' && (message.command === 'toggle-playback' || message.command === 'repeat-sentence')) {
+    if (message.type === 'command' && (message.command === 'toggle-playback' || message.command === 'repeat-sentence' || message.command === 'play-pause')) {
       const probe = await resolveTargetTab(message.windowTitle || '', message.tabId);
       if (!probe.handled || probe.tabId === undefined) {
         reply({ ok: false, handled: false, reason: probe.reason, title: probe.title, url: probe.url });
@@ -268,6 +270,7 @@ async function handleRequest(message: BridgeRequest): Promise<void> {
         tabId: probe.tabId,
         phase: result.phase,
         paused: result.paused === true,
+        resumed: result.resumed === true,
         text: typeof result.text === 'string' ? result.text : '',
         start: typeof result.start === 'number' ? result.start : undefined,
         end: typeof result.end === 'number' ? result.end : undefined,
