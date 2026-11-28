@@ -4,15 +4,15 @@ import type { InteractionController } from '../core/interaction-controller';
 import type { Appearance, BallPosition, Point, Settings, WordbookEntry } from '../core/types';
 import { browser } from 'wxt/browser';
 import { knowledgeKey, personalizeCandidates } from '../core/word-knowledge';
-import { VocabularyFeedback, useVocabularyKnowledge } from './VocabularyFeedback';
+import { useVocabularyKnowledge } from './VocabularyFeedback';
 import { SentenceAnalysis } from './SentenceAnalysis';
-import { SpeechButton } from './SpeechButton';
 import { QuickWordbook } from './QuickWordbook';
 import { EmbeddedSettings } from './EmbeddedSettings';
 import { ScrollArea } from './ScrollArea';
 import { ExitMotion, ProgressRing, animateEntrance, pickerOpen, useListMotion } from './motion';
 import { NeighborLine } from './NeighborLine';
 import { MarkedSentence, type SentenceMark } from './MarkedSentence';
+import { ExpressionCard } from './ExpressionCard';
 import './quick-wordbook.css';
 import { SettingsPanel } from './SettingsPanel';
 import { SaveEntryForm } from './SaveEntryForm';
@@ -31,6 +31,9 @@ interface Props {
   requestedPanel?: { view: 'provider' | 'book' | 'scope'; revision: number };
   onRepeat?(): Promise<void>;
   onFollow?(): Promise<void>;
+  onSubtitleJump?(start: number): Promise<void>;
+  onSentenceMode?(): Promise<void>;
+  sentenceMode?: boolean;
   onIntensive?(action: 'start' | 'stop' | 'continue', rate: number): Promise<void>;
   isIntensiveActive?(): boolean;
 }
@@ -46,13 +49,18 @@ const clock = (seconds: number) => {
 // FloatingApp 渲染球与学习面板，controller提供当前状态，settings提供已保存配置
 // onPosition和onOffset保存位置与偏移，onAppearance和onOnlineTranslation保存外观与联网开关
 // onRepeat和onFollow是可选播放动作，仅在已授权内容脚本挂载，不接收或显示API密钥
-export function FloatingApp({ controller, settings, onPosition, onOffset, onAppearance, onOnlineTranslation, requestedPanel, onRepeat, onFollow, onIntensive, isIntensiveActive }: Props) {
+export function FloatingApp({ controller, settings, onPosition, onOffset, onAppearance, onOnlineTranslation, requestedPanel, onRepeat, onFollow, onIntensive, isIntensiveActive, onSubtitleJump, onSentenceMode, sentenceMode }: Props) {
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
   const [screen, setScreen] = useState(viewport);
   const [point, setPoint] = useState(() => restorePosition(settings.position, viewport()));
   const [dragging, setDragging] = useState(false);
   const [notice, setNotice] = useState('');
   const [copied, setCopied] = useState(false);
+  const [subtitlePage, setSubtitlePage] = useState<number | null>(null);
+  useEffect(() => setSubtitlePage(null), [state.context?.videoKey, state.context?.selected.start]);
+  const captions = state.context?.segments.filter(item => item.source === state.context?.selected.source) ?? [];
+  const currentCaption = captions.findIndex(item => item.start === state.context?.selected.start && item.text === state.context?.selected.text);
+  const subtitleStart = subtitlePage ?? Math.floor(Math.max(0, currentCaption) / 50) * 50;
   const [size, setSize] = useState({ width: settings.appearance.panelWidth, height: settings.appearance.panelHeight ?? 620 });
   const liveSize = useRef(size);
   liveSize.current = size;
@@ -60,8 +68,9 @@ export function FloatingApp({ controller, settings, onPosition, onOffset, onAppe
   const panelGesture = useRef<{ id: number; x: number; y: number; width: number; height: number; point: Point; resize: boolean } | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [secondaryView, setSecondaryView] = useState<'provider' | 'book' | 'scope' | null>(null);
+  const [bookFromHeader, setBookFromHeader] = useState(false);   // 从顶部「单词本」进入时没有经过配置页，底部不显示「返回配置」
   useEffect(() => { if (state.phase === 'IDLE') { setSecondaryView(null); setSettingsOpen(false); } }, [state]);
-  useEffect(() => { if (requestedPanel) { setSecondaryView(requestedPanel.view); setSettingsOpen(false); } }, [requestedPanel?.revision]);
+  useEffect(() => { if (requestedPanel) { setBookFromHeader(false); setSecondaryView(requestedPanel.view); setSettingsOpen(false); } }, [requestedPanel?.revision]);
   const [draft, setDraft] = useState<WordbookEntry | null>(null);
   const [savedIds, setSavedIds] = useState<string[]>([]);
   const savedRevision = useRef(0);
@@ -234,7 +243,17 @@ export function FloatingApp({ controller, settings, onPosition, onOffset, onAppe
     row?.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   }
 
+  const ballContrast = (() => {
+    const match = settings.appearance.ballColor.match(/^#([0-9a-f]{6})$/i);
+    if (!match) return { ink: '#fff', ribbon: '#ffd24c' };
+    const [r, g, b] = [0, 2, 4].map((index) => parseInt(match[1]!.slice(index, index + 2), 16) / 255);
+    const lum = 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+    const warmYellow = r! > 0.65 && g! > 0.5 && b! < 0.35;
+    if (lum >= 0.58) return { ink: '#1b1b1b', ribbon: warmYellow ? '#8f3b00' : '#c77c00' };
+    return { ink: '#fff', ribbon: warmYellow ? '#fff' : '#ffd24c' };
+  })();
   const appearanceStyle = { '--fw-font': `${settings.appearance.fontSize}px`, '--fw-ball-color': settings.appearance.ballColor,
+    '--fw-ball-ink': ballContrast.ink, '--fw-ball-ribbon': ballContrast.ribbon,
     '--fw-ball-opacity': settings.appearance.ballOpacity / 100 } as React.CSSProperties;
 
   // copy 复制当前原句，无参数，只在用户点击后写剪贴板，失败保留可选原文
@@ -272,13 +291,29 @@ export function FloatingApp({ controller, settings, onPosition, onOffset, onAppe
       onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); setSecondaryView(null); setSettingsOpen(true); }}
       onPointerDown={(event) => {
         if (event.button !== 0) return;
+        event.currentTarget.removeAttribute('data-hover');
         suppressClick.current = false;
         drag.current = { id: event.pointerId, origin: { x: event.clientX, y: event.clientY }, startPoint: point, point, moved: false };
         event.currentTarget.setPointerCapture(event.pointerId);   // 鼠标移出球体后仍能结束拖动
       }}
       onPointerMove={(event) => {
         const active = drag.current;
-        if (!active || active.id !== event.pointerId) return;
+        if (!active || active.id !== event.pointerId) {
+          const rect = event.currentTarget.getBoundingClientRect();
+          const nx = Math.max(-1, Math.min(1, (event.clientX - (rect.left + rect.width / 2)) / (rect.width / 2 || 1)));
+          const ny = Math.max(-1, Math.min(1, (event.clientY - (rect.top + rect.height / 2)) / (rect.height / 2 || 1)));
+          const style = event.currentTarget.style;
+          style.setProperty('--fw-tilt-x', `${(nx * 4).toFixed(2)}px`);
+          style.setProperty('--fw-tilt-y', `${(ny * 4).toFixed(2)}px`);
+          style.setProperty('--fw-tilt-rx', `${(-ny * 14).toFixed(2)}deg`);
+          style.setProperty('--fw-tilt-ry', `${(nx * 14).toFixed(2)}deg`);
+          style.setProperty('--fw-tilt-gx', `${(nx * 1.4).toFixed(2)}px`);
+          style.setProperty('--fw-tilt-gy', `${(ny * 1.4).toFixed(2)}px`);
+          style.setProperty('--fw-spot-x', `${(50 + nx * 36).toFixed(1)}%`);
+          style.setProperty('--fw-spot-y', `${(50 + ny * 36).toFixed(1)}%`);
+          event.currentTarget.setAttribute('data-hover', 'true');
+          return;
+        }
         const dx = event.clientX - active.origin.x;
         const dy = event.clientY - active.origin.y;
         if (Math.hypot(dx, dy) < DRAG_THRESHOLD && !active.moved) return;
@@ -286,6 +321,11 @@ export function FloatingApp({ controller, settings, onPosition, onOffset, onAppe
         active.point = constrain({ x: active.startPoint.x + dx, y: active.startPoint.y + dy }, viewport());
         setDragging(true);
         setPoint(active.point);
+      }}
+      onPointerLeave={(event) => {
+        event.currentTarget.removeAttribute('data-hover');
+        const style = event.currentTarget.style;
+        for (const prop of ['--fw-tilt-x', '--fw-tilt-y', '--fw-tilt-rx', '--fw-tilt-ry', '--fw-tilt-gx', '--fw-tilt-gy', '--fw-spot-x', '--fw-spot-y']) style.removeProperty(prop);
       }}
       onPointerUp={(event) => finishDrag(event)}
       onPointerCancel={(event) => finishDrag(event, true)}
@@ -297,8 +337,8 @@ export function FloatingApp({ controller, settings, onPosition, onOffset, onAppe
         else void controller.capture(settings.offset);
       }}
     >
-      {busy ? <ProgressRing size={24} /> : <FlowMark />}
-      <span className="fw-ball-dot" />
+      {busy ? <ProgressRing size={24} /> : <FlowMark variant="ball" size={52} />}
+      <span className="fw-ball-spot" aria-hidden="true" />
       {!visible && !dragging && <span className="fw-tooltip" style={point.x < screen.width / 2 ? { left: 66, right: 'auto' } : undefined}>停一下，看懂这一句</span>}
     </button>
 
@@ -307,7 +347,7 @@ export function FloatingApp({ controller, settings, onPosition, onOffset, onAppe
       id="flowword-bubble"
       className="fw-bubble"
       role="dialog"
-      aria-label={secondaryView === 'provider' ? 'FlowWord 模型设置' : secondaryView === 'book' ? 'FlowWord 快捷单词本' : secondaryView === 'scope' ? 'FlowWord 总设置' : settingsOpen ? 'FlowWord 配置框' : 'FlowWord 字幕面板'}
+      aria-label={secondaryView === 'provider' ? 'FloWord 模型设置' : secondaryView === 'book' ? 'FloWord 快捷单词本' : secondaryView === 'scope' ? 'FloWord 总设置' : settingsOpen ? 'FloWord 配置框' : 'FloWord 字幕面板'}
       style={{ left: panelPoint.x, top: panelPoint.y, width: panelWidth, height: displayHeight, maxHeight: Math.max(120, screen.height - 24) }}
       onKeyDown={(event) => {
         if (event.key === 'Escape' && !pickerOpen(event.nativeEvent.composedPath()[0] ?? null)) { event.preventDefault(); close(); }
@@ -324,13 +364,13 @@ export function FloatingApp({ controller, settings, onPosition, onOffset, onAppe
         const gesture = panelGesture.current;
         if (gesture?.id === event.pointerId && !gesture.resize) setManualPoint(boundPanel({ x: gesture.point.x + event.clientX - gesture.x, y: gesture.point.y + event.clientY - gesture.y }));
       }} onPointerUp={() => { panelGesture.current = null; }} onPointerCancel={() => { panelGesture.current = null; }}>
-        <div className="fw-brand"><span className="fw-mini-mark"><FlowMark size={19} /></span><span>FlowWord</span><span className="fw-dot-separator">/</span><span className="fw-brand-caption">{secondaryView === 'provider' ? '模型设置' : secondaryView === 'book' ? '单词本' : secondaryView === 'scope' ? '总设置' : settingsOpen ? '配置' : draft ? '收藏' : '这一句'}</span></div>
-        {!settingsOpen && !secondaryView && <button type="button" className="fw-header-config" onClick={() => setSecondaryView('book')}><Icon name="book" size={17} />单词本</button>}
+        <div className="fw-brand"><span className="fw-mini-mark"><FlowMark size={19} /></span><span>FloWord</span><span className="fw-dot-separator">/</span><span className="fw-brand-caption">{secondaryView === 'provider' ? '模型设置' : secondaryView === 'book' ? '单词本' : secondaryView === 'scope' ? '总设置' : settingsOpen ? '配置' : draft ? '收藏' : '这一句'}</span></div>
+        {!settingsOpen && !secondaryView && <button type="button" className="fw-header-config" onClick={() => { setBookFromHeader(true); setSecondaryView('book'); }}><Icon name="book" size={17} />单词本</button>}
         {!settingsOpen && !secondaryView && <button type="button" className="fw-header-config" onClick={() => { setSecondaryView(null); setSettingsOpen(true); }}><Icon name="settings" size={17} />配置</button>}
         <button type="button" data-close className="fw-icon-button" aria-label="关闭面板，保持视频暂停" title="关闭面板 · 保持暂停" onClick={() => close(true)}><Icon name="close" size={18} /></button>
       </header>
 
-      <ScrollArea busy={busy}>
+      <ScrollArea busy={busy} resetKey={settingsOpen ? 'settings' : secondaryView ?? 'reading'}>
         {secondaryView === 'scope' ? <EmbeddedSettings view="scope" /> : secondaryView === 'provider' ? <EmbeddedSettings /> : secondaryView === 'book' ? <QuickWordbook onOpenFull={() => void browser.runtime.sendMessage({ type: 'FLOWWORD_BOOK_OPEN' })} /> : settingsOpen ? <SettingsPanel onProvider={() => { setSettingsOpen(false); setSecondaryView('provider'); }} settings={settings} onAppearance={onAppearance} onError={flash} onOnline={async (value) => {
           await onOnlineTranslation(value);
           if (state.context) void controller.capture(settings.offset);
@@ -350,7 +390,8 @@ export function FloatingApp({ controller, settings, onPosition, onOffset, onAppe
           <MarkedSentence text={state.context.text} marks={marks} gloss={gloss} active={picked} onPick={pick} />
           {state.context.learning && <div className="fw-current-translation">
             {state.context.learning.translation ? <p className="fw-translation">{state.context.learning.translation}</p>
-              : state.context.learning.status === 'loading' ? <p className="fw-learning-note">正在准备这一句译文…</p>
+              : state.context.learning.translationPreview ? <p className="fw-translation" aria-live="off">{state.context.learning.translationPreview}</p>
+              : state.context.learning.status === 'loading' ? <><div className="fw-skeleton" aria-hidden="true"><i /><i /></div><p className="fw-learning-note">正在准备这一句译文…</p></>
               : state.context.learning.status === 'disabled' ? <p className="fw-learning-note">联网翻译尚未开启 <button type="button" onClick={() => setSettingsOpen(true)}>右键配置 / 开启翻译</button></p>
               : <p className="fw-learning-note" role="status">{state.context.learning.error || '暂没有可用译文'}</p>}
           </div>}
@@ -358,11 +399,7 @@ export function FloatingApp({ controller, settings, onPosition, onOffset, onAppe
           {state.context.learning?.timeline?.filter((line) => line.text !== state.context!.text && line.start >= observedSentenceRange(state.context!).end).slice(0, 1).map((line) => <NeighborLine key={`${contextKey}:after:${line.start}`} line={line} current={state.context!.text} online={settings.onlineTranslation} label="下文" />)}
           {state.context.learning && <div ref={learning} className="fw-learning" key={`${state.context.selected.start}:${state.context.text}`}>
             <div className="fw-learning-title">值得记住的表达</div>
-            {expressions.map((expression) => <div className="fw-candidate fw-context-expression" key={expression.text} data-key={expression.text} data-text={expression.text} data-active={picked === expression.text} data-state={wordState(expression.kind, expression.text)}>
-              <div className="fw-candidate-title"><strong lang="en">{expression.text}</strong><span className="fw-kind">{expression.partOfSpeech}</span><button type="button" data-saved={saved(expression.kind, expression.text)} onClick={() => add(expression.text, expression.kind, expression.meaning, expression.text, expression.partOfSpeech)} title="已收藏的表达仍可点击记录当前语境">{saved(expression.kind, expression.text) ? '已加入' : '加入'}</button><SpeechButton text={expression.text} /></div>
-              <p>{expression.meaning}</p>
-              <div className="fw-candidate-tools"><details className="fw-expression-details"><summary>用法说明</summary><span className="fw-candidate-reason">{expression.reason}</span></details><VocabularyFeedback text={expression.text} snapshot={knowledge.snapshot} onChange={knowledge.refresh} /></div>
-            </div>)}
+            {expressions.map((expression) => <ExpressionCard key={expression.text} className="fw-context-expression" text={expression.text} kind={expression.partOfSpeech} meaning={expression.meaning} reason={expression.reason} active={picked === expression.text} state={wordState(expression.kind, expression.text)} saved={saved(expression.kind, expression.text)} snapshot={knowledge.snapshot} onRefresh={knowledge.refresh} onAdd={() => add(expression.text, expression.kind, expression.meaning, expression.text, expression.partOfSpeech)} />)}
             {state.context.learning.contextStatus === 'loading' && <p className="fw-learning-note">语境表达解析中…</p>}
             {state.context.learning.contextError && <p className="fw-learning-note">{state.context.learning.contextError} <button type="button" onClick={() => void controller.retryLearning('context')}>重试表达释义</button></p>}
             {useCandidates && <>
@@ -371,13 +408,8 @@ export function FloatingApp({ controller, settings, onPosition, onOffset, onAppe
               const curated = getCuratedMeaning(candidate.lemma);
               const parts: Record<string, string> = { noun: '名词', verb: '动词', adjective: '形容词', adverb: '副词', phrase: '短语' };
               const added = saved(candidate.kind, candidate.text, candidate.lemma);
-              return <div className="fw-candidate" key={candidate.lemma} data-key={candidate.lemma || candidate.text} data-text={candidate.text} data-active={picked === candidate.text} data-state={wordState(candidate.kind, candidate.text, candidate.lemma)}>
-                <div className="fw-candidate-title"><span className="fw-rank">{index + 1}</span><strong lang="en">{candidate.text}</strong><span className="fw-kind">{candidate.kind === 'phrase' ? '短语' : '单词'}</span>
-                  <button type="button" data-saved={added} aria-label={`加入单词本 ${candidate.text}`} onClick={() => add(candidate.text, candidate.kind, meaning || '', candidate.lemma, parts[candidate.partOfSpeech ?? ''] || '未分类')} title="已收藏的表达仍可点击记录当前语境">{added ? '已加入' : '加入'}</button><SpeechButton text={candidate.text} /></div>
-                <p>{meaning}</p>
-                <div className="fw-candidate-tools"><details className="fw-expression-details"><summary>用法说明</summary><span className="fw-candidate-reason">{candidate.reason}</span>{curated && <p className="fw-context-note">本地核验通用义（中文自编） · <a href={curated.sourceUrl} target="_blank" rel="noreferrer">{curated.sourceName} 语义依据</a></p>}</details><VocabularyFeedback text={candidate.text} lemma={candidate.lemma} snapshot={knowledge.snapshot} onChange={knowledge.refresh} /></div>
-              </div>;
-            }) : <p className="fw-learning-note">当前服务未提供可用表达释义，可配置语境模型</p>}
+              return <ExpressionCard key={candidate.lemma} text={candidate.text} lemma={candidate.lemma} dataKey={candidate.lemma || candidate.text} rank={index + 1} kind={candidate.kind === 'phrase' ? '短语' : '单词'} meaning={meaning || ''} reason={candidate.reason} note={curated && <p className="fw-context-note">本地核验通用义（中文自编） · <a href={curated.sourceUrl} target="_blank" rel="noreferrer">{curated.sourceName} 语义依据</a></p>} active={picked === candidate.text} state={wordState(candidate.kind, candidate.text, candidate.lemma)} saved={added} snapshot={knowledge.snapshot} onRefresh={knowledge.refresh} onAdd={() => add(candidate.text, candidate.kind, meaning || '', candidate.lemma, parts[candidate.partOfSpeech ?? ''] || '未分类')} />;
+            }) : <p className="fw-learning-note">{state.context.learning.status === 'disabled' ? '开启联网翻译后显示表达释义' : '当前服务未提供可用表达释义，可配置语境模型'}</p>}
             {candidates.length > 3 && <button type="button" className="fw-retry" style={{ marginTop: 10 }} onClick={() => setExpanded(!expanded)}>{expanded ? '收起更多' : '展开更多表达'}</button>}
             </>}
             {state.context.learning.translation && state.context.learning.error && <p className="fw-learning-note">{state.context.learning.error}</p>}
@@ -398,6 +430,18 @@ export function FloatingApp({ controller, settings, onPosition, onOffset, onAppe
           {!state.context && <button type="button" className="fw-retry" onClick={() => void controller.capture(settings.offset)}>重新捕获<Icon name="arrow" size={15} /></button>}
         </div>}
 
+        {!busy && state.context && onSubtitleJump && captions.length > 0 && <details className="fw-result-details">
+          <summary>字幕列表</summary>
+          {onSentenceMode && state.context.selected.source !== 'youtube-dom' &&
+            <button type="button" aria-pressed={Boolean(sentenceMode)} onClick={() => void onSentenceMode().catch(error => flash(String(error)))}>{sentenceMode ? '退出逐句模式' : '逐句模式'}</button>}
+          {sentenceMode && <p className="fw-learning-note">句末暂停，按空格播放下一句。</p>}
+          {state.context.selected.source === 'youtube-dom' && <p className="fw-learning-note">显示已经实际出现的字幕。</p>}
+          <ol className="fw-subtitle-list">{captions.slice(subtitleStart, subtitleStart + 50).map((cue, index) =>
+            <li key={`${cue.start}:${index}`}><button aria-current={subtitleStart + index === currentCaption ? 'true' : undefined} type="button"
+              onClick={() => void onSubtitleJump(cue.start).catch(error => flash(String(error)))}><time>{clock(cue.start)}</time><span>{cue.text}</span></button></li>)}</ol>
+          {subtitleStart > 0 && <button type="button" onClick={() => setSubtitlePage(subtitleStart - 50)}>前 50 条</button>}
+          {subtitleStart + 50 < captions.length && <button type="button" onClick={() => setSubtitlePage(subtitleStart + 50)}>后 50 条</button>}
+        </details>}
         {!busy && <div className="fw-offset">
           <label htmlFor="fw-offset">字幕时间微调</label>
           <select id="fw-offset" value={settings.offset} onChange={(event) => void offset(Number(event.target.value))}>
@@ -420,7 +464,7 @@ export function FloatingApp({ controller, settings, onPosition, onOffset, onAppe
       }} onPointerUp={() => { if (panelGesture.current?.resize) void onAppearance({ panelWidth: liveSize.current.width, panelHeight: liveSize.current.height }).catch(() => flash('尺寸保存失败')); panelGesture.current = null; }} onPointerCancel={() => { panelGesture.current = null; }}>◢</button>
 
       {!draft && <footer className="fw-footer">
-        {secondaryView ? <><button type="button" className="fw-retry" onClick={() => { setSecondaryView(null); setSettingsOpen(true); }}>返回配置</button><button type="button" className="fw-primary" onClick={() => { setSecondaryView(null); setSettingsOpen(false); }}>返回字幕</button></> : settingsOpen ? <><button type="button" className="fw-retry" onClick={() => { setSecondaryView('book'); setSettingsOpen(false); }}>打开单词本</button><button type="button" className="fw-primary" onClick={() => setSettingsOpen(false)}>配置完成</button></> : <>
+        {secondaryView ? <>{secondaryView === 'book' && bookFromHeader ? <button type="button" className="fw-retry" onClick={() => void browser.runtime.sendMessage({ type: 'FLOWWORD_BOOK_OPEN' })}><Icon name="external" size={16} />打开完整词本</button> : <button type="button" className="fw-retry" onClick={() => { setBookFromHeader(false); setSecondaryView(null); setSettingsOpen(true); }}>返回配置</button>}<button type="button" className="fw-primary" onClick={() => { setSecondaryView(null); setSettingsOpen(false); }}>返回字幕</button></> : settingsOpen ? <><button type="button" className="fw-retry" onClick={() => { setBookFromHeader(false); setSecondaryView('book'); setSettingsOpen(false); }}>打开单词本</button><button type="button" className="fw-primary" onClick={() => setSettingsOpen(false)}>配置完成</button></> : <>
         {!busy && state.context && <div className="fw-transport" role="group" aria-label="播放与跟读">
           <button type="button" aria-label="上一条字幕" title="上一条字幕" onClick={() => void controller.previous()}><Icon name="previous" size={17} /></button>
           {onRepeat && <button type="button" aria-label="重听这一句 ↻" title="从句首重听，到句末暂停" onClick={() => void onRepeat().catch((error) => flash(error instanceof Error ? error.message : '无法重听'))}><Icon name="replay" size={17} />重听</button>}

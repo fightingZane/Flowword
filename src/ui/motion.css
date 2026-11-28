@@ -98,3 +98,24 @@
 @media (prefers-reduced-motion: reduce) { .fw-app details::details-content, .fw-app select::picker(select) { transition: none !important; } }
 /* 横向滑入只在容器内可见，不产生横向滚动条 */
 .fw-body, .fw-selection-content, .dk-page, .dk-pref-body, .fw-review-card, .pdf-body, .pdf-page, .settings-shell > .fw-service, .book-content { overflow-x: clip; }
+
+/* 悬停微放大：按钮、图标和卡片在光标停留时轻微放大，按下回落；会测量或拖动的浮层本体不放大，系统减少动态效果时不生效 */
+@media (prefers-reduced-motion: no-preference) {
+  .fw-app :where(button, [role="button"], summary, .fw-candidate, .book-card, .dk-card, .fw-review-card) { transition-property: background-color, border-color, color, opacity, scale; transition-duration: 83ms, 83ms, 83ms, 83ms, 167ms; transition-timing-function: linear, linear, linear, linear, var(--fw-ease); }
+  .fw-app :where(button, [role="button"], summary):not(:disabled, [role="menuitem"], [role="tab"], .fw-inline-word, .fw-mark, .fw-resize, .fw-selection-resize, .dk-setting, .fw-ball, .fw-wide):hover { scale: 1.04; }
+  .fw-app :where(.dk-nav button, .dk-list button, .fw-settings-tabs button):hover { scale: 1.015; }
+  .fw-app :where(button, [role="button"], summary):not(:disabled, [role="menuitem"], .fw-ball):active { scale: .97; transition-duration: 83ms; }
+  .fw-app :where(.fw-candidate, .book-card, .fw-ctx-card):hover { scale: 1.01; }
+  .fw-app button.fw-ball:not(.is-dragging):hover { transition: transform 180ms cubic-bezier(.22, 1, .36, 1), opacity 83ms linear, background-color 83ms linear, box-shadow 167ms linear; }
+}
+
+/* 骨架屏：等待译文或识别时显示与正文同形的灰条，缓慢扫光 */
+@keyframes fw-shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+.fw-skeleton { display: grid; gap: 9px; padding: 6px 0 4px; }
+.fw-skeleton > i { display: block; height: .78em; border-radius: 4px; background: linear-gradient(90deg, var(--fw-well) 0 40%, var(--fw-well-hover) 50%, var(--fw-well) 60% 100%) 0 0 / 300% 100%; animation: fw-shimmer 1.4s linear infinite; }
+.fw-skeleton > i:nth-child(2) { width: 86%; }
+.fw-skeleton > i:last-child:not(:first-child) { width: 58%; }
+
+/* 收藏成功：书签图标弹一下；用法说明展开时自上而下揭开 */
+.fw-candidate-title > button[data-saved="true"] > .fw-icon { animation: fw-pop 333ms var(--fw-ease); }
+.fw-candidate-usage { animation: fw-reveal 250ms var(--fw-ease); }

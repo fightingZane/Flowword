@@ -1,13 +1,15 @@
 import { browser } from 'wxt/browser';
 import { invalidateKnowledgeCache } from './knowledge-cache';
-import type { EntryPatch, EntryQuery, ReviewGrade, SourceKind } from '../core/types';
+import type { EntryPatch, EntryQuery, ReviewGrade, SourceKind, WordbookEntry } from '../core/types';
+import { recommendStudyTags, studyTagSettings, updateStudyTags } from './study-tags';
+import { studyActivity } from '../storage/archive';
 import { allEntries, batchEntries, bookSummary, deleteEntries, entryOccurrences, exportBackup, gradeReview, importBackup, queryEntries, reviewDue, savedEntryIds, saveEntry, undoDelete, updateOccurrence } from '../storage/wordbook';
 
 interface MessageSender { id?: string; url?: string; tab?: { id?: number } }
 const TYPES = new Set(['FLOWWORD_BOOK_SAVE', 'FLOWWORD_BOOK_LIST', 'FLOWWORD_BOOK_STATUS', 'FLOWWORD_BOOK_DELETE', 'FLOWWORD_BOOK_QUERY', 'FLOWWORD_BOOK_SUMMARY',
   'FLOWWORD_BOOK_OCCURRENCES', 'FLOWWORD_OCCURRENCE_UPDATE', 'FLOWWORD_BOOK_BATCH', 'FLOWWORD_BOOK_DELETE_MANY', 'FLOWWORD_BOOK_UNDO',
-  'FLOWWORD_BOOK_EXPORT', 'FLOWWORD_BOOK_IMPORT', 'FLOWWORD_REVIEW_DUE', 'FLOWWORD_REVIEW_GRADE']);
-const CONTENT_TYPES = new Set(['FLOWWORD_BOOK_SAVE', 'FLOWWORD_BOOK_LIST', 'FLOWWORD_BOOK_STATUS', 'FLOWWORD_BOOK_QUERY', 'FLOWWORD_REVIEW_DUE', 'FLOWWORD_REVIEW_GRADE']);
+  'FLOWWORD_BOOK_EXPORT', 'FLOWWORD_BOOK_IMPORT', 'FLOWWORD_REVIEW_DUE', 'FLOWWORD_REVIEW_GRADE', 'FLOWWORD_STUDY_TAGS', 'FLOWWORD_STUDY_TAG_SETTINGS', 'FLOWWORD_STUDY_ACTIVITY']);
+const CONTENT_TYPES = new Set(['FLOWWORD_BOOK_SAVE', 'FLOWWORD_BOOK_LIST', 'FLOWWORD_BOOK_STATUS', 'FLOWWORD_BOOK_QUERY', 'FLOWWORD_REVIEW_DUE', 'FLOWWORD_REVIEW_GRADE', 'FLOWWORD_STUDY_TAGS']);
 
 // broadcastBookChanged 通知扩展页面和已注入标签页刷新收藏，无参数，只发送无资料的变更事件
 // 查询tab只使用id，不读取URL或新增tabs权限，通知失败不能把已提交保存报告为失败
@@ -32,7 +34,20 @@ export async function handleWordbookMessage(message: unknown, sender: MessageSen
   try {
     let result: object; let changed = false;
     switch (message.type) {
-      case 'FLOWWORD_BOOK_SAVE': result = { entry: await saveEntry(request.entry, typeof request.replaceId === 'string' ? request.replaceId : undefined) }; changed = true; break;
+      case 'FLOWWORD_BOOK_SAVE': {
+        const draft = request.entry as WordbookEntry;
+        const replaceId = typeof request.replaceId === 'string' ? request.replaceId : undefined;
+        const directNative = !replaceId && request.autoExamTags === true && extensionPage;
+        const proposed = directNative ? Object.keys(await recommendStudyTags(draft ?? {})) : [];
+        const value = directNative && draft ? { ...draft, examTags: [...new Set([...(draft.examTags ?? []), ...proposed])] } : draft;
+        result = { entry: await saveEntry(value, replaceId) };
+        if (Array.isArray(request.dismissedStudyTags)) await updateStudyTags(undefined, request.dismissedStudyTags).catch(() => {});
+        changed = true;
+        break;
+      }
+      case 'FLOWWORD_STUDY_TAGS': result = request.entry ? { recommendations: await recommendStudyTags(request.entry as WordbookEntry) } : { settings: await studyTagSettings() }; break;
+      case 'FLOWWORD_STUDY_TAG_SETTINGS': result = { settings: await updateStudyTags(request.target, Array.isArray(request.dismissed) ? request.dismissed : [], { enabled: request.enabled, targets: request.targets, resetDismissed: request.resetDismissed === true }) }; break;
+      case 'FLOWWORD_STUDY_ACTIVITY': result = await studyActivity(); break;
       case 'FLOWWORD_BOOK_LIST': result = { entries: await allEntries() }; break;
       case 'FLOWWORD_BOOK_STATUS': result = { savedIds: await savedEntryIds(request.ids as string[]) }; break;
       case 'FLOWWORD_BOOK_QUERY': result = await queryEntries((request.query ?? {}) as EntryQuery); break;

@@ -27,7 +27,7 @@ export function Popup() {
         if (cancelled) return;
         setSettings(saved);
         if (!tab?.id || !/^https?:\/\//.test(tab.url ?? '')) {
-          setHint('打开英文网页或视频后启用FlowWord');
+          setHint('打开英文网页或视频后启用FloWord');
           return;
         }
         if (!tab.url?.startsWith('https://www.youtube.com/')) setSiteOrigin(new URL(tab.url!).origin);
@@ -86,7 +86,7 @@ export function Popup() {
       const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
       if (!tab?.id) throw new Error('请先打开英文网页或视频');
       const result = await browser.tabs.sendMessage(tab.id, { type: 'FLOWWORD_PANEL_OPEN', view });
-      if (!result?.ok) throw new Error(result?.error || '请先开启FlowWord并刷新页面');
+      if (!result?.ok) throw new Error(result?.error || '请先开启FloWord并刷新页面');
       window.close();
     } catch {
       // 当前页没有悬浮面板时直接打开独立页面，不要求先授权网站
@@ -100,12 +100,22 @@ export function Popup() {
     try { const [tab] = await browser.tabs.query({ active: true, currentWindow: true }); if (!tab?.id) throw new Error(); const response = await browser.tabs.sendMessage(tab.id, { type: 'FLOWWORD_PANEL_OPEN', view: 'scope' }); if (!response?.ok) throw new Error(); window.close(); }
     catch { await browser.tabs.create({ url: browser.runtime.getURL('/settings.html') + '?view=scope' }); }
   }
+
+  async function openReader(mode: 'bilingual' | 'chinese' | 'paragraph') {
+    try {
+      const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
+      if (tab?.id === undefined) throw new Error('没有可翻译的网页');
+      const result = await browser.tabs.sendMessage(tab.id, { type: 'FLOWWORD_PAGE_READER', mode });
+      if (!result?.ok) throw new Error(result?.error || '请先授权并开启此网站');
+      window.close();
+    } catch (failure) { setError(failure instanceof Error ? failure.message : '网页阅读模式未开启'); }
+  }
   const host = siteOrigin ? new URL(siteOrigin).host : page ? 'youtube.com' : '';
   return <main className="popup">
-    <header><span className="logo"><FlowMark size={23} /></span><span className="wordmark">FlowWord</span><span className="version">{browser.runtime.getManifest().version}</span></header>
+    <header><span className="logo"><FlowMark size={23} /></span><span className="wordmark">FloWord</span><span className="version">{browser.runtime.getManifest().version}</span></header>
     <section className="switch-card" data-enabled={settings.enabled}>
       <div><strong>英文学习助手</strong><span>{settings.enabled ? '已开启 · 在授权站显示' : '已关闭 · 由你决定何时开启'}</span></div>
-      <button type="button" role="switch" aria-checked={settings.enabled} aria-label="FlowWord 学习助手开关" disabled={loading || saving || (!page && !settings.enabled)} onClick={() => void toggle()}><span /></button>
+      <button type="button" role="switch" aria-checked={settings.enabled} aria-label="FloWord 学习助手开关" disabled={loading || saving || (!page && !settings.enabled)} onClick={() => void toggle()}><span /></button>
     </section>
     <p className="page-hint" role="status"><span data-connected={Boolean(page)} />{host && <b>{host}</b>}{hint}</p>
     {siteOrigin && !page && <button type="button" className="fw-primary popup-wide" disabled={saving} onClick={() => void enableSite()}>在此网站启用 · {siteOrigin}</button>}
@@ -117,6 +127,7 @@ export function Popup() {
       <button type="button" aria-label="打开本地PDF文字阅读" onClick={() => void browser.runtime.sendMessage({ type: 'FLOWWORD_PDF_OPEN' })}><Icon name="pdf" size={21} /><span>本地 PDF</span></button>
     </div>
     <footer>
+      {page && <details className="howto"><summary>网页阅读</summary><div><button type="button" onClick={event => { if (event.isTrusted) void openReader('bilingual'); }}>双语网页</button><button type="button" onClick={event => { if (event.isTrusted) void openReader('chinese'); }}>仅显示译文</button><button type="button" onClick={event => { if (event.isTrusted) void openReader('paragraph'); }}>段落悬停翻译</button></div></details>}
       <button type="button" onClick={() => void openScope()}><Icon name="globe" size={18} /><span>总设置 · 网站使用范围</span></button>
       <button type="button" onClick={() => void openPanel('provider')}><Icon name="settings" size={18} /><span>云端模型与快捷键设置</span></button>
       <button type="button" onClick={() => void resetPosition()}><Icon name="refresh" size={18} /><span>重置悬浮球位置</span></button>

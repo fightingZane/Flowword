@@ -163,13 +163,13 @@ describe('网页来源与旧视频数据兼容', () => {
     const filtered = await book.queryEntries({ sourceKind: 'web' }); expect(filtered.entries[0]?.contexts).toHaveLength(1);
     expect(filtered.entries[0]?.contexts[0]?.source?.kind).toBe('web'); expect(filtered.entries[0]?.contexts[0]?.time).toBeUndefined();
   });
-  it('网页v4按来源备份恢复全部原文与词义，不混入视频语境', async () => {
+  it('网页v4与v5按来源备份恢复全部原文与词义，不混入视频语境', async () => {
     const saved = await book.saveEntry(webValue()); await book.saveEntry(value('obscure'));
     const sourceId = 'web:https://example.test/article#lesson'; const backup = await book.exportBackup({ sourceId });
-    expect(backup.version).toBe(4); expect(backup.archive.sources).toHaveLength(1); expect(backup.archive.sources[0]?.kind).toBe('web');
+    expect(backup.version).toBe(5); expect(backup.archive.sources).toHaveLength(1); expect(backup.archive.sources[0]?.kind).toBe('web');
     expect(backup.archive.captures.every((capture) => capture.source?.kind === 'web' && !Object.hasOwn(capture, 'time'))).toBe(true);
     expect(backup.entries[0]?.contexts.every((context) => context.source?.kind === 'web')).toBe(true);
-    await book.deleteEntries([saved.id]); await book.importBackup(backup); await book.importBackup(backup);
+    await book.deleteEntries([saved.id]); await book.importBackup({ ...backup, version: 4 }); await book.importBackup(backup);
     const restored = (await book.entryOccurrences(saved.id)).find((row) => row.capture.source?.kind === 'web'); expect(restored?.capture.source?.quote?.exact).toBe('obscure');
     expect(restored?.translation).toBe('生僻的，难以理解的');
   });
@@ -178,8 +178,24 @@ describe('网页来源与旧视频数据兼容', () => {
     const context = entry.contexts[0]!; const captureId = JSON.stringify(['video-a', context.time, context.sentence]); const occurrenceId = JSON.stringify([entry.id, captureId]);
     await book.importBackup({ version: 3, entries: [entry], archive: { videos: [{ id: 'video-a', url: context.url, title: context.title, updatedAt: 2 }],
       captures: [{ ...context, id: captureId, videoId: 'video-a' }], occurrences: [{ id: occurrenceId, entryId: entry.id, captureId, text: entry.text, translation: entry.translation, createdAt: 1 }] } });
-    const backup = await book.exportBackup(); expect(backup.version).toBe(4); expect(backup.archive.sources[0]?.kind).toBe('video');
+    const backup = await book.exportBackup(); expect(backup.version).toBe(5); expect(backup.archive.sources[0]?.kind).toBe('video');
     expect(backup.archive.captures[0]).toMatchObject({ id: captureId, sourceId: 'video-a', videoId: 'video-a', time: 1, source: { kind: 'video' } }); expect(backup.archive.occurrences[0]?.id).toBe(occurrenceId);
+  });
+  it('v5桌面来源可独立筛选、备份和恢复，不允许伪造网址或降级到v4', async () => {
+    const context = { source: { kind: 'desktop', desktop: { process: 'MsEdge', method: 'subtitle' } }, title: 'Lesson', sentence: 'Please charge the device.', time: 5.8 } as const;
+    const saved = await book.saveEntry({ ...value(), contexts: [context] });
+    await book.saveEntry(webValue());
+    expect((await book.queryEntries({ sourceKind: 'desktop' })).entries.map((entry) => entry.id)).toEqual([saved.id]);
+    const backup = JSON.parse(JSON.stringify(await book.exportBackup({ sourceKind: 'desktop' })));
+    expect(backup.archive.sources).toEqual([{ id: 'desktop:msedge', process: 'msedge', kind: 'desktop', title: '桌面 · msedge', updatedAt: saved.updatedAt }]);
+    expect(backup.archive.captures[0]).toMatchObject({ sentence: context.sentence, time: 5.8 });
+    expect(backup.archive.captures[0]).not.toHaveProperty('url');
+    await expect(book.importBackup({ ...backup, version: 4 })).rejects.toThrow('版本五');
+    const invalid = structuredClone(backup); invalid.archive.captures[0].url = 'https://example.test';
+    await expect(book.importBackup(invalid)).rejects.toThrow('桌面来源语境');
+    await book.deleteEntries([saved.id]); await book.importBackup(backup); await book.importBackup(backup);
+    expect(await book.entryOccurrences(saved.id)).toHaveLength(1);
+    expect((await book.reviewDue({ sourceKind: 'desktop' }))[0]?.contexts[0]?.capture.source?.desktop?.process).toBe('msedge');
   });
   it('已存在DBv2升级v3只补来源字段与索引，不改键和复习资料', async () => {
     const entry = { ...book.validateEntry(value()), status: 'learning' as const, review: { dueAt: 10, repetitions: 1, intervalDays: 1, lapses: 0 } };
@@ -293,6 +309,22 @@ describe('分页、单次语境编辑与批量撤销', () => {
 });
 
 describe('透明本地复习计划', () => {
+  it('四级评分用 FSRS 排期并将记忆状态写入 v5 备份', async () => {
+    const previous = await book.saveEntry(value('legacy'));
+    const legacy = await book.gradeReview(previous.id, 'remember');
+    expect(legacy.intervalDays).toBe(1);
+    const plans = [];
+    for (const grade of ['again', 'hard', 'good', 'easy'] as const) {
+      const item = await book.saveEntry(value(grade));
+      plans.push(await book.gradeReview(item.id, grade));
+    }
+    expect(plans.map(plan => plan.intervalDays)).toEqual([...plans].map(plan => plan.intervalDays).sort((a, b) => a - b));
+    expect(plans[0]?.fsrs?.state).toBe(1);
+    expect(plans[3]?.fsrs?.state).toBe(2);
+    const backup = await book.exportBackup();
+    expect(book.validateBackup(backup).entries.find(entry => entry.text === 'easy')?.review).toEqual(plans[3]);
+    expect(book.validateBackup(backup).entries.find(entry => entry.text === 'legacy')?.review?.dueAt).toBe(legacy.dueAt);
+  });
   it('新条目到期，记住按1/3/7/14/30天且不自动变为mastered', async () => {
     const saved = await book.saveEntry(value()); expect((await book.reviewDue())[0]?.contexts[0]?.capture.videoId).toBe('video-a');
     for (const days of [1, 3, 7, 14, 30, 30]) expect((await book.gradeReview(saved.id, 'remember')).intervalDays).toBe(days);

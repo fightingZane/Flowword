@@ -6,7 +6,7 @@
 .settings-shell { display: grid; grid-template-columns: 280px minmax(0, 1fr); min-height: 100vh; }
 .settings-entry-tabs { position: sticky; top: 0; display: grid; align-content: start; gap: 4px; align-self: start; padding: 12px 8px 12px 12px; }
 .settings-brand { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 8px; font-size: 14px; }
-.settings-brand > span { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 6px; background: linear-gradient(135deg, #2b88d8, #0b4fa3); color: #fff; }
+.settings-brand > span { display: grid; place-items: center; width: 26px; height: 26px; overflow: hidden; border-radius: 6px; background: linear-gradient(135deg, #2b88d8, #0b4fa3); color: #fff; }
 .settings-brand strong { font-weight: 400; }
 .fw-app .settings-entry-tabs button { position: relative; justify-content: flex-start; gap: 16px; min-height: 40px; padding: 6px 14px; font-size: 17px; }
 .fw-app .settings-entry-tabs button[aria-pressed="true"] { background: var(--fw-hover); }

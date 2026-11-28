@@ -10,6 +10,13 @@
     "desktop:start": "electron desktop",
     "desktop:test": "node scripts/desktop-e2e.mjs",
     "desktop:package": "node scripts/package-desktop.mjs",
+    "native:build": "npm run desktop:build && node windows/content/build.mjs && dotnet build windows/FlowWord/FlowWord.csproj -c Debug -p:Platform=x64",
+    "native:test": "node windows/tests/run.mjs",
+    "native:test:input": "node windows/tests/run.mjs --input",
+    "native:test:accept": "node windows/tests/run.mjs --accept",
+    "native:test:ui": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File windows/tests/ui-shots.ps1",
+    "check:brand": "node scripts/check-brand.mjs",
+    "native:publish": "npm run desktop:build && node windows/content/build.mjs && dotnet publish windows/FlowWord/FlowWord.csproj -c Release -p:Platform=x64 -r win-x64 --self-contained false -o windows/publish && node windows/content/bundle-extension.mjs",
     "predesktop:package": "npm run desktop:build",
     "dev": "wxt",
     "predev": "node scripts/prepare-ocr-assets.mjs && node scripts/prepare-dictionary.mjs",
@@ -63,7 +70,8 @@
     "pdfjs-dist": "6.4.299",
     "react": "19.3.0",
     "react-dom": "19.3.0",
-    "tesseract.js": "7.0.0"
+    "tesseract.js": "7.0.0",
+    "ts-fsrs": "6.0.1"
   },
   "devDependencies": {
     "@types/node": "26.6.5",

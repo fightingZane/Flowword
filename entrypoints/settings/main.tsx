@@ -31,7 +31,7 @@ async function checkAccess(): Promise<void> {
   if (window.top === window) return;
   const token = new URLSearchParams(location.search).get('token');
   const result = await browser.runtime.sendMessage({ type: 'FLOWWORD_SETTINGS_EMBED_CHECK', token });
-  if (!result?.ok) throw new Error(result?.error || '请从FlowWord面板打开模型设置');
+  if (!result?.ok) throw new Error(result?.error || '请从FloWord面板打开模型设置');
 }
 // Settings 是独立扩展配置页，无参数，从扩展数据库读取服务配置
 // 顶层页面或嵌入框都保持chrome-extension来源，不把密钥交给父页面或postMessage
@@ -172,6 +172,47 @@ export function Settings() {
     <section className="service-shortcuts"><h2>键盘快捷键</h2><dl>{shortcuts.filter((item) => item.name?.startsWith('flowword-')).map((item) => <div key={item.name}><dt>{item.name === 'flowword-toggle' ? '暂停 / 恢复' : item.name === 'flowword-image' ? '框选图片翻译' : '重听当前句'}</dt><dd>{item.shortcut ? <kbd>{item.shortcut}</kbd> : '未绑定或组合键冲突，请在浏览器中设置'}</dd></div>)}</dl><button className="fw-retry" onClick={() => void browser.tabs.create({ url: 'chrome://extensions/shortcuts' })}><Icon name="keyboard" size={18} />修改键盘快捷键</button></section>
     <section className="service-maintenance"><h2>维护</h2><div className="service-maintenance-row"><button className="fw-retry" onClick={() => void clearTranslationCache().then(() => setNotice('本地译文缓存已清除')).catch(() => setNotice('缓存清除失败，请重试'))}>清除译文缓存</button><button className="fw-retry is-danger" disabled={busy} onClick={() => void clearSecret()}>清除密钥</button></div><RequestMetrics /></section></main>;
 }
+// DesktopBridgeSettings 显示扩展与 Windows 原生桌面版的连接状态；默认开启、自动连接，这里只提供关闭
+function DesktopBridgeSettings() {
+  const [status, setStatus] = useState<{ enabled: boolean; hasPermission: boolean; connected: boolean; hostReady: boolean; extensionId: string; lastError: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  async function refresh() {
+    const result = await browser.runtime.sendMessage({ type: 'FLOWWORD_DESKTOP_BRIDGE_STATUS' });
+    if (result?.ok) setStatus(result);
+  }
+  useEffect(() => {
+    void refresh().catch(() => {});
+    const timer = setInterval(() => { void refresh().catch(() => {}); }, 3000);   // 桌面版随时启动或退出，状态自动刷新
+    return () => clearInterval(timer);
+  }, []);
+  async function toggle(next: boolean) {
+    setBusy(true); setNotice('');
+    try {
+      const result = await browser.runtime.sendMessage({ type: 'FLOWWORD_DESKTOP_BRIDGE_SET', enabled: next });
+      if (!result?.ok) throw new Error(result?.error || '连接状态更新失败');
+      setStatus(result);
+      setNotice(next ? (result.connected ? '已连接到 FloWord 桌面版' : '已开启，桌面版运行时会自动连接') : '已断开桌面版连接');
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : '操作失败');
+      await refresh().catch(() => {});
+    } finally { setBusy(false); }
+  }
+  return <section className="scope-settings" style={{ marginTop: 22 }} aria-label="连接桌面版">
+    <h2>连接桌面版</h2>
+    <label className="scope-global">
+      <span>
+        <strong>允许 Windows 桌面版悬浮球直接读取浏览器字幕</strong>
+        <span className="scope-description">默认开启：装好 Windows 桌面版后自动连接，点击桌面悬浮球时直接由本扩展暂停并提取完整句子、重读本句，不靠截屏。仅通过本机命名管道通信，不开网络端口。</span>
+      </span>
+      <input className="scope-toggle" type="checkbox" aria-label="连接桌面版" checked={status?.enabled === true} disabled={busy} onChange={(event) => { if (event.nativeEvent.isTrusted) void toggle(event.target.checked); }} />
+    </label>
+    {status && <p className="scope-description">
+      状态：{status.connected ? '已连接桌面版' : status.enabled ? (status.lastError || '正在连接桌面版') : '已关闭'} · 扩展 ID：<code>{status.extensionId}</code>
+    </p>}
+    {notice && <p role="status">{notice}</p>}
+  </section>;
+}
 // SettingsEntry 提供总设置与划词配置入口，模型页仍保留原服务表单，不复制秘密到网页
 function SettingsEntry() {
   const [view, setView] = useState(new URLSearchParams(location.search).get('view') || 'model');
@@ -179,7 +220,7 @@ function SettingsEntry() {
   const shell = useRef<HTMLDivElement>(null); const nav = useRef<HTMLElement>(null);
   useSelectionIndicator(nav, view, embedded ? 'x' : 'y');
   useSlide(shell, tabs.findIndex(([id]) => id === view), ':scope > main > *');
-  return <div ref={shell} className="settings-shell" data-embedded={embedded}><nav ref={nav} data-indicator className="settings-entry-tabs" aria-label="设置分类" data-embedded={embedded}>{!embedded && <div className="settings-brand"><span><FlowMark size={22} /></span><strong>FlowWord 设置</strong></div>}{tabs.map(([id, label, icon]) => <button key={id} aria-pressed={view === id} onClick={() => setView(id || 'model')}><Icon name={icon} size={18} />{label}</button>)}</nav>{view === 'scope' ? <main className="fw-service"><ScopeSettings /></main> : view === 'selection' ? <main className="fw-service"><SelectionSettings /></main> : view === 'image' ? <main className="fw-service"><ImageSettings /></main> : <Settings />}</div>;
+  return <div ref={shell} className="settings-shell" data-embedded={embedded}><nav ref={nav} data-indicator className="settings-entry-tabs" aria-label="设置分类" data-embedded={embedded}>{!embedded && <div className="settings-brand"><span><FlowMark size={22} /></span><strong>FloWord 设置</strong></div>}{tabs.map(([id, label, icon]) => <button key={id} aria-pressed={view === id} onClick={() => setView(id || 'model')}><Icon name={icon} size={18} />{label}</button>)}</nav>{view === 'scope' ? <main className="fw-service"><ScopeSettings />{!embedded && <DesktopBridgeSettings />}</main> : view === 'selection' ? <main className="fw-service"><SelectionSettings /></main> : view === 'image' ? <main className="fw-service"><ImageSettings /></main> : <Settings />}</div>;
 }
 // SettingsAccess 先校验嵌入来源再挂载秘密配置，无参数，拒绝时不读取本机模型配置
 function SettingsAccess() {
@@ -192,4 +233,30 @@ function SettingsAccess() {
   }, []);
   return allowed ? <SettingsEntry /> : <main className="fw-service"><p role="status">{failure || '正在校验设置入口…'}</p></main>;
 }
-if (!(window as unknown as { flowwordDesktop?: unknown }).flowwordDesktop) createRoot(document.getElementById('root')!).render(<SettingsAccess/>);
+// DesktopSiteGrant 将浏览器权限申请放在明确的用户点击中，授权前只显示待授权站点
+function DesktopSiteGrant({ token }: { token: string }) {
+  const [origin, setOrigin] = useState('');
+  const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const key = 'flowword-desktop-site:' + token;
+    void browser.storage.session.get(key).then(value => {
+      const grant = value[key] as { origin?: string; expires?: number } | undefined;
+      if (grant?.origin && (grant.expires ?? 0) > Date.now()) setOrigin(grant.origin);
+      else setNotice('授权请求已过期，请从桌面重新发起');
+    }).catch(() => setNotice('无法读取授权请求'));
+  }, [token]);
+  async function authorize() {
+    setBusy(true);
+    try {
+      if (!await browser.permissions.request({ origins: [origin + '/*'] })) { setNotice('你未授权此网站'); return; }
+      const result = await browser.runtime.sendMessage({ type: 'FLOWWORD_DESKTOP_SITE_CONFIRM', token });
+      if (!result?.ok) { setNotice(result?.error || '授权未完成'); return; }
+      window.close();
+    } catch { setNotice('浏览器未能授权此网站'); }
+    finally { setBusy(false); }
+  }
+  return <main className="fw-service"><h1>授权这个网站</h1>{origin && <><p>{origin}</p><button type="button" className="fw-primary" disabled={busy} onClick={event => { if (event.nativeEvent.isTrusted) void authorize(); }}>允许 FloWord 读取字幕</button></>}<p role="status">{notice}</p></main>;
+}
+const authorizeToken = new URLSearchParams(location.search).get('authorize');
+if (!(window as unknown as { flowwordDesktop?: unknown }).flowwordDesktop) createRoot(document.getElementById('root')!).render(authorizeToken && /^[\da-f-]{36}$/.test(authorizeToken) ? <DesktopSiteGrant token={authorizeToken} /> : <SettingsAccess />);

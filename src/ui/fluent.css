@@ -24,6 +24,7 @@
 .fw-app :where(time, output) { font-variant-numeric: tabular-nums; }
 .fw-app ::placeholder { color: var(--fw-ink2); opacity: 1; }
 .fw-icon { display: inline-grid; place-items: center; flex: none; font-style: normal; line-height: 1; }
+.fw-badge-mark { display: block; width: 100%; height: 100%; }
 .fw-icon[data-glyph]::before { content: attr(data-glyph); font: 400 1em/1 "Segoe Fluent Icons", "Segoe MDL2 Assets"; }
 
 /* 焦点框：外圈 2px 主色、内圈 1px 反色，只在键盘操作时出现 */

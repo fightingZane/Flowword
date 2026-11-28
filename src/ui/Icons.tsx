@@ -1,9 +1,19 @@
-// FlowMark 绘制品牌字标，由两行字幕与句末停顿组成字母 F，size 为边长，颜色继承文字色
-export function FlowMark({ size = 25 }: { size?: number }) {
-  return <svg width={size} height={size} viewBox="0 0 32 32" fill="none" aria-hidden="true">
-    <path d="M9.5 24V8.5H23" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" />
-    <path d="M9.5 16.2H18.5" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" opacity=".78" />
-    <circle cx="21.8" cy="23" r="2.3" fill="currentColor" />
+// FlowMark 绘制品牌字标（A4 词本丝带 v2）：小写 f 与 w 一笔连写，右上贴缘垂下暖金书签带
+// variant="ball" 为悬浮球定制光学居中、丰满粗线的满球版本；默认用于各页面圆角方标并铺满容器
+export function FlowMark({ size = 25, variant = 'mark' }: { size?: number; variant?: 'mark' | 'ball' }) {
+  if (variant === 'ball') {
+    return <svg className="fw-ball-mark" width={size} height={size} viewBox="0 0 32 32" fill="none" aria-hidden="true">
+      <g className="fw-ball-glyph">
+        <path d="M20.1 0.53A16 16 0 0 1 25 2.77V9.8c0 .55-.65.85-1.05.45L22.55 8.75l-1.4 1.5c-.4.4-1.05.1-1.05-.45Z" fill="var(--fw-mark-ribbon, #ffd24c)" />
+        <path d="M17.5 6.8c-2.7-1.9-7-1.2-7.8 3.1L7.4 21.5c-.6 3.3 3.1 4.2 5 1.3l3.2-6q.8-1.6 1.6 0l2.1 6c1 2.8 4.3 2.8 5.4-.3l2.3-8.7" stroke="currentColor" strokeWidth="3.9" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M4.4 13.5h7.1" stroke="currentColor" strokeWidth="3.9" strokeLinecap="round" />
+      </g>
+    </svg>;
+  }
+  return <svg className="fw-badge-mark" width={size} height={size} viewBox="0 0 32 32" fill="none" aria-hidden="true">
+    <path d="M20.4 0h4.6v9.8c0 .55-.64.84-1.04.46L22.7 8.95l-1.26 1.31c-.4.38-1.04.09-1.04-.46Z" fill="var(--fw-mark-ribbon, #ffd24c)" />
+    <path d="M17.6 7.6c-2.4-1.6-6.2-1-6.9 2.9L8.6 21.4c-.6 3 2.7 3.7 4.3 1l2.8-5.5q.7-1.4 1.4 0l1.9 5.5c.9 2.6 3.8 2.6 4.8-.3l1.9-7.9" stroke="currentColor" strokeWidth="3.05" strokeLinecap="round" strokeLinejoin="round" />
+    <path d="M5.6 14.2h7" stroke="currentColor" strokeWidth="3.05" strokeLinecap="round" />
   </svg>;
 }
 

@@ -4,14 +4,19 @@ import { subtitleTimeline, prefetchItems } from '../adapters/html5-subtitles';
 // learningContext 从context真实字幕快照取得稳定邻句，用于统一点击与预译缓存，不虚构未来字幕
 export function learningContext(context: SentenceContext): string[] { return subtitleTimeline(context, context).filter((item) => item.text !== context.text).slice(0, 2).map((item) => item.text); }
 // requestLearningMessage 给message附本操作requestId，signal取消时通知后台移除订阅，已付费计算不保证退款
-export async function requestLearningMessage(message: Record<string, unknown>, signal: AbortSignal): Promise<any> {
+export async function requestLearningMessage(message: Record<string, unknown>, signal: AbortSignal, preview?: (text: string) => void): Promise<any> {
   if (signal.aborted) throw new DOMException('请求已取消', 'AbortError');
   const requestId = crypto.randomUUID();
+  const receivePreview = (update: { type?: string; requestId?: string; text?: string }, sender: { id?: string }) => {
+    if (!signal.aborted && sender.id === browser.runtime.id && update?.type === 'FLOWWORD_TRANSLATION_PREVIEW' && update.requestId === requestId &&
+        typeof update.text === 'string' && update.text.length <= 12000) preview?.(update.text);
+  };
   // cancelled 通知后台取消本请求，无参数，后台引用计数保留其他使用者
   const cancelled = () => { void browser.runtime.sendMessage({ type: 'FLOWWORD_CANCEL', requestId }).catch(() => {}); };
   signal.addEventListener('abort', cancelled, { once: true });
-  try { return await browser.runtime.sendMessage({ ...message, requestId }); }
-  finally { signal.removeEventListener('abort', cancelled); }
+  if (preview) browser.runtime.onMessage?.addListener(receivePreview);
+  try { return await browser.runtime.sendMessage({ ...message, requestId, ...(preview ? { stream: true } : {}) }); }
+  finally { if (preview) browser.runtime.onMessage?.removeListener(receivePreview); signal.removeEventListener('abort', cancelled); }
 }
 // enrichLearning 并行补全context整句和语境表达，signal阻止旧结果展示，emit独立发布成功字段
 // 取消会移除本次后台订阅，只有最后使用者离开才中止共享网络，一种任务失败不抹另一种成功结果
@@ -30,11 +35,14 @@ export async function enrichLearning(context: SentenceContext, signal: AbortSign
     const translationTask = (async () => {
       if (task === 'context') return;
       try {
-        const response = await requestLearningMessage({ type: 'FLOWWORD_TRANSLATE', sentence: context.text, context: nearby }, signal);
+        const response = await requestLearningMessage({ type: 'FLOWWORD_TRANSLATE', sentence: context.text, context: nearby }, signal, text => {
+          current = { ...current, learning: { ...current.learning!, translationPreview: text } };
+          publish();
+        });
         if (signal.aborted) return;
         if (!response?.ok) throw new Error(response?.error || '翻译服务暂不可用');
-        current = { ...current, learning: { ...current.learning!, status: 'ready', translation: response.translation, segmented: response.segmented, provider: response.provider, cached: response.cached === true, elapsedMs: response.elapsedMs, translationState: response.cached ? 'cached' : 'ready', error: undefined } };
-      } catch (error) { current = { ...current, learning: { ...current.learning!, status: 'error', translationState: 'error', error: error instanceof Error ? error.message : '整句翻译失败' } }; }
+        current = { ...current, learning: { ...current.learning!, status: 'ready', translationPreview: undefined, translation: response.translation, segmented: response.segmented, provider: response.provider, cached: response.cached === true, elapsedMs: response.elapsedMs, translationState: response.cached ? 'cached' : 'ready', error: undefined } };
+      } catch (error) { current = { ...current, learning: { ...current.learning!, status: 'error', translationPreview: undefined, translationState: 'error', error: error instanceof Error ? error.message : '整句翻译失败' } }; }
       publish();
     })();
     // expressionTask 独立词组任务，无参数，只有云模式运行，不能覆盖已经成功的整句字段

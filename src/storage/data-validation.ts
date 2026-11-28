@@ -1,4 +1,5 @@
-import type { EntryPatch, LearningContext, ReviewState, SourceQuote, WordbookEntry } from '../core/types';
+import type { DesktopSource, EntryPatch, LearningContext, ReviewState, SourceKind, SourceQuote, WordbookEntry } from '../core/types';
+import { isReviewGrade } from '../core/review-schedule';
 
 export const BACKUP_LIMITS = { entries: 50000, captures: 100000, occurrences: 200000, videos: 50000, labels: 1000, bytes: 64 * 1024 * 1024 } as const;
 
@@ -16,10 +17,23 @@ export function safeSourceUrl(value: unknown, keepHash = false): string | undefi
 
 // sourceKind 读取context来源类型，旧资料没有source字段时按video处理
 // source字段一旦提供就必须明确合法kind，不能把损坏网页来源误当视频
-export function sourceKind(context: LearningContext): 'video' | 'web' {
+export function sourceKind(context: LearningContext): SourceKind {
   if (context.source === undefined) return 'video';
-  if (!context.source || !['video', 'web'].includes(context.source.kind)) throw new Error('来源类型无效');
+  if (!context.source || !['video', 'web', 'desktop'].includes(context.source.kind)) throw new Error('来源类型无效');
   return context.source.kind;
+}
+
+export function desktopProgram(value: unknown): string | undefined {
+  return typeof value === 'string' && /^[\p{L}\p{N}_ .-]{1,120}$/u.test(value) && value.trim() ? value.trim().toLowerCase() : undefined;
+}
+
+function validateDesktopSource(value: DesktopSource | undefined): DesktopSource {
+  const process = desktopProgram(value?.process);
+  if (!process || !value || !['subtitle', 'selection', 'capture', 'live-captions'].includes(value.method)) throw new Error('桌面来源无效');
+  const videoUrl = safeSourceUrl(value.videoUrl);
+  if (value.videoUrl !== undefined && (!videoUrl || value.method !== 'subtitle')) throw new Error('桌面视频来源无效');
+  if (value.videoKey !== undefined && (!videoUrl || typeof value.videoKey !== 'string' || value.videoKey.length > 2000)) throw new Error('桌面媒体标识无效');
+  return { process, method: value.method, ...(videoUrl ? { videoUrl } : {}), ...(value.videoKey ? { videoKey: value.videoKey } : {}) };
 }
 
 // validateQuote 复制value文字定位资料，exact为真实选文，前后文最多各五百字符
@@ -39,6 +53,16 @@ function validateQuote(value: unknown): SourceQuote | undefined {
 export function validateContext(raw: LearningContext, strict = false): LearningContext | undefined {
   if (!raw || typeof raw !== 'object') { if (strict) throw new Error('词条语境无效'); return; }
   const kind = sourceKind(raw);
+  if (kind === 'desktop') {
+    if (raw.url !== undefined || raw.videoKey !== undefined || raw.end !== undefined || raw.thumbnail !== undefined || raw.source?.quote !== undefined ||
+      (raw.time !== undefined && (typeof raw.time !== 'number' || !Number.isFinite(raw.time) || raw.time < 0)) ||
+      typeof raw.sentence !== 'string' || !raw.sentence.trim() || raw.sentence.length > 2000 ||
+      (raw.title !== undefined && (typeof raw.title !== 'string' || raw.title.length > 300)) ||
+      (raw.translation !== undefined && (typeof raw.translation !== 'string' || raw.translation.length > 6000))) throw new Error('桌面来源语境无效');
+    return { sentence: raw.sentence, source: { kind, desktop: validateDesktopSource(raw.source?.desktop) },
+      ...(raw.time !== undefined ? { time: raw.time } : {}), ...(raw.title !== undefined ? { title: raw.title } : {}),
+      ...(raw.translation !== undefined ? { translation: raw.translation } : {}) };
+  }
   if (kind === 'web' && (raw.time !== undefined || raw.end !== undefined || raw.videoKey !== undefined)) throw new Error('网页来源不能包含视频时间或媒体标识');
   if (typeof raw.sentence !== 'string' || !raw.sentence.trim() || raw.sentence.length > 2000 || !safeSourceUrl(raw.url, kind === 'web') ||
     (kind === 'video' && (typeof raw.time !== 'number' || !Number.isFinite(raw.time) || raw.time < 0 || (raw.end !== undefined && (!Number.isFinite(raw.end) || raw.end < raw.time)))) ||
@@ -57,6 +81,7 @@ export function validateContext(raw: LearningContext, strict = false): LearningC
 // contextIdentity 为context生成摘要去重键，网页采用URL和选文前后文，不伪造零秒
 // 视频保留原URL媒体键时间原句组合，网页重复句可由quote前后文区分
 export function contextIdentity(context: LearningContext): string {
+  if (sourceKind(context) === 'desktop') return JSON.stringify(['desktop', context.source?.desktop, context.title, context.time, context.sentence]);
   return sourceKind(context) === 'web' ? JSON.stringify(['web', context.url, context.sentence, context.source?.quote])
     : JSON.stringify(['video', context.url, context.videoKey, context.time, context.sentence]);
 }
@@ -88,9 +113,16 @@ export function validateReview(value: unknown): ReviewState | undefined {
   if (!validTime(review.dueAt, true) || !Number.isFinite(review.intervalDays) || review.intervalDays < 0 || review.intervalDays > 36500 ||
     !Number.isSafeInteger(review.repetitions) || review.repetitions < 0 || !Number.isSafeInteger(review.lapses) || review.lapses < 0 ||
     (review.lastReviewedAt !== undefined && !validTime(review.lastReviewedAt)) ||
-    (review.lastGrade !== undefined && !['forgot', 'uncertain', 'remember'].includes(review.lastGrade))) throw new Error('复习资料无效');
+    (review.lastGrade !== undefined && !isReviewGrade(review.lastGrade))) throw new Error('复习资料无效');
+  const memory = review.fsrs;
+  if (memory !== undefined && (!memory || !Number.isFinite(memory.stability) || memory.stability <= 0 || memory.stability > 36500 ||
+    !Number.isFinite(memory.difficulty) || memory.difficulty < 1 || memory.difficulty > 10 ||
+    ![1, 2, 3].includes(memory.state) || !Number.isSafeInteger(memory.learningSteps) || memory.learningSteps < 0 ||
+    !Number.isSafeInteger(memory.scheduledDays) || memory.scheduledDays < 0 || memory.scheduledDays > 36500 ||
+    review.lastReviewedAt === undefined)) throw new Error('FSRS 复习状态无效');
   return { dueAt: review.dueAt, intervalDays: review.intervalDays, repetitions: review.repetitions, lapses: review.lapses,
-    ...(review.lastReviewedAt !== undefined ? { lastReviewedAt: review.lastReviewedAt } : {}), ...(review.lastGrade ? { lastGrade: review.lastGrade } : {}) };
+    ...(review.lastReviewedAt !== undefined ? { lastReviewedAt: review.lastReviewedAt } : {}), ...(review.lastGrade ? { lastGrade: review.lastGrade } : {}),
+    ...(memory ? { fsrs: { stability: memory.stability, difficulty: memory.difficulty, state: memory.state, learningSteps: memory.learningSteps, scheduledDays: memory.scheduledDays } } : {}) };
 }
 
 // validateEntry 校验value收藏字段并生成规范键，preserveTimes控制是否恢复备份日期

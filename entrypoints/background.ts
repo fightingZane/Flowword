@@ -16,8 +16,11 @@ import { handleSourceReplay, deliverPendingSourceReplay } from '../src/services/
 import { reviewDueCount } from '../src/storage/wordbook';
 import { abortImageCapture, beginImageCapture, handleImageMessage } from '../src/services/image-messages';
 import { offlineMeaning } from '../src/services/offline-dictionary';
+import { layoutOcrLines, layoutOcrText } from '../src/core/ocr-layout';
+import { confirmDesktopSite, getDesktopBridgeStatus, initDesktopBridge, notifyDesktopPanelState, setDesktopBridgeEnabled } from '../src/services/desktop-bridge';
 
 export default defineBackground(() => {
+  initDesktopBridge();
   browser.runtime.onMessage.addListener((message, sender) => {
     const internal = sender.id === browser.runtime.id && ((/^https?:\/\//.test(sender.url ?? '')) || sender.url?.startsWith(browser.runtime.getURL('/')));
     if (!internal || !message || typeof message !== 'object') return;
@@ -27,10 +30,14 @@ export default defineBackground(() => {
         const extensionPage = sender.url?.startsWith(browser.runtime.getURL('/')) === true;
         const access = await handleSettingsAccess(message, sender);
         if (access !== undefined) return access;
-        if (extensionPage && !await isSettingsFrameGranted(sender)) return { ok: false, error: '请从FlowWord面板打开配置框' };
+        if (extensionPage && !await isSettingsFrameGranted(sender)) return { ok: false, error: '请从FloWord面板打开配置框' };
         if (message.type === 'FLOWWORD_SHORTCUTS_OPEN') { await browser.tabs.create({ url: 'chrome://extensions/shortcuts' }); return { ok: true }; }
         if (message.type === 'FLOWWORD_COMMANDS_PUBLIC') return { ok: true, commands: await browser.commands.getAll() };
         if (message.type === 'FLOWWORD_DICTIONARY') return { ok: true, entry: await offlineMeaning(message.text) };
+        if (message.type === 'FLOWWORD_OCR_LAYOUT') {
+          const layout = Array.isArray(message.lines) ? layoutOcrLines(message.lines) : layoutOcrText(String(message.text ?? ''));
+          return { ok: true, ...layout };
+        }
         if (extensionPage && message.type === 'FLOWWORD_IMAGE_START') return beginImageCapture();
         const image = await handleImageMessage(message, sender); if (image !== undefined) return image;
         if (extensionPage && message.type === 'FLOWWORD_REVIEW_SUMMARY') { const summary = await reviewDueCount(100); void updateBadge(); return { ok: true, count: summary.count, capped: summary.capped }; }
@@ -38,6 +45,13 @@ export default defineBackground(() => {
         if (extensionPage && message.type === 'FLOWWORD_METRICS_READ') return { ok: true, rows: await readRequestMetrics() };
         if (extensionPage && message.type === 'FLOWWORD_METRICS_CLEAR') { await clearRequestMetrics(); return { ok: true }; }
         if (extensionPage && message.type === 'FLOWWORD_METRICS_RECORD') { await recordRequestMetric(message.record); return { ok: true }; }
+        if (extensionPage && message.type === 'FLOWWORD_DESKTOP_BRIDGE_STATUS') return { ok: true, ...(await getDesktopBridgeStatus()) };
+        if (extensionPage && message.type === 'FLOWWORD_DESKTOP_BRIDGE_SET') return { ok: true, ...(await setDesktopBridgeEnabled(message.enabled === true)) };
+        if (extensionPage && message.type === 'FLOWWORD_DESKTOP_SITE_CONFIRM') return await confirmDesktopSite(message.token);
+        if (message.type === 'FLOWWORD_DESKTOP_PHASE') {
+          notifyDesktopPanelState(String(message.phase || 'IDLE'), message.paused === true, sender.tab?.id, typeof message.title === 'string' ? message.title : sender.tab?.title, typeof message.url === 'string' ? message.url : sender.tab?.url);
+          return { ok: true };
+        }
         if (extensionPage) { const scope = await handleSiteScope(message); if (scope !== undefined) return scope; }
         const source = await handleSourceReplay(message, sender);
         if (source !== undefined) return source;
@@ -107,9 +121,9 @@ export default defineBackground(() => {
     const summary = await reviewDueCount(100).catch(() => ({ count: 0, capped: false }));
     await browser.action.setBadgeText({ text: summary.capped ? '99+' : summary.count ? String(summary.count) : enabled ? 'ON' : '' });
     await browser.action.setBadgeBackgroundColor({ color: '#355f47' });
-    await browser.action.setTitle({ title: summary.count ? 'FlowWord · 今日待复习 ' + (summary.capped ? '100+' : summary.count) : enabled ? 'FlowWord · 学习助手已开启' : 'FlowWord · 开启学习助手' });
+    await browser.action.setTitle({ title: summary.count ? 'FloWord · 今日待复习 ' + (summary.capped ? '100+' : summary.count) : enabled ? 'FloWord · 学习助手已开启' : 'FloWord · 开启学习助手' });
   }
-  const refresh = () => { void updateBadge().catch((error) => console.warn('FlowWord 标识更新失败', error)); };
+  const refresh = () => { void updateBadge().catch((error) => console.warn('FloWord 标识更新失败', error)); };
   browser.runtime.onInstalled.addListener(refresh);
   browser.runtime.onStartup.addListener(refresh);
   browser.storage.onChanged.addListener((changes, area) => {

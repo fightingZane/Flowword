@@ -2,7 +2,7 @@
 html:has(.pdf-shell), body:has(> #root > .pdf-shell) { margin: 0; background: var(--fw-desk); scrollbar-width: thin; scrollbar-color: var(--fw-strong) transparent; }
 .pdf-shell { min-height: 100vh; background: var(--fw-desk); }
 .pdf-header { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-height: 48px; padding: 6px 16px; border-bottom: 1px solid var(--fw-line); background: var(--fw-paper); }
-.pdf-logo { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 5px; background: linear-gradient(135deg, #2b88d8, #0b4fa3); color: #fff; }
+.pdf-logo { display: grid; place-items: center; flex: none; width: 24px; height: 24px; overflow: hidden; border-radius: 5px; background: linear-gradient(135deg, #2b88d8, #0b4fa3); color: #fff; }
 .pdf-brand { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; flex: 1 1 180px; min-width: 0; }
 .pdf-brand strong { overflow: hidden; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
 .pdf-tagline { color: var(--fw-ink2); font-size: 14px; }

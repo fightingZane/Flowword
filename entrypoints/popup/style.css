@@ -3,7 +3,7 @@
 body { width: 360px; margin: 0; background: var(--fw-paper); font: inherit; }
 .popup { display: grid; gap: 8px; padding: 12px 14px 12px; }
 .popup > header { display: flex; align-items: center; gap: 10px; min-height: 32px; font-size: 14px; }
-.popup .logo { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 5px; background: linear-gradient(135deg, #2b88d8, #0b4fa3); color: #fff; }
+.popup .logo { display: grid; place-items: center; width: 24px; height: 24px; overflow: hidden; border-radius: 5px; background: linear-gradient(135deg, #2b88d8, #0b4fa3); color: #fff; }
 .popup .version { margin-left: auto; color: var(--fw-ink2); font-variant-numeric: tabular-nums; }
 .popup .switch-card { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 68px; padding: 10px 16px; border: 1px solid var(--fw-line); border-radius: var(--fw-r1); background: var(--fw-wash); }
 .popup .switch-card strong { display: block; font-weight: 400; }

@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { browser } from 'wxt/browser';
 import { IMAGE_LIMITS, imageRect, sameImageViewport, type ImageRect, type ImageViewport } from '../core/image-capture';
+import { formatBilingualText, formatTranslationText, layoutOcrText, type CaptureDisplayMode, type TranslationUnit } from '../core/ocr-layout';
 import { hasMeaning, hasSourceSpan } from '../core/learning-view';
 import type { Theme, WordbookEntry } from '../core/types';
 import type { ContextExpression } from '../services/cloud';
@@ -8,6 +9,11 @@ import { requestLearningMessage } from '../services/learning';
 import { SaveEntryForm } from './SaveEntryForm';
 import { EmbeddedSettings } from './EmbeddedSettings';
 import { FlowMark, Icon } from './Icons';
+import { CaptureBody } from './CaptureBody';
+import { useVocabularyKnowledge } from './VocabularyFeedback';
+import { knowledgeKey } from '../core/word-knowledge';
+import { captureCardLayout } from '../core/capture-layout';
+import { flyFrom } from './motion';
 
 export interface ImageCaptureRequest { requestId: string; url: string; title: string; expires: number }
 type ImagePhase = 'selecting' | 'adjusting' | 'snapshotting' | 'recognizing' | 'ready' | 'error';
@@ -38,16 +44,29 @@ export function adjustImageSelection(rect: ImageRect, handle: ImageSelectionHand
 // onClose取消本次OCR与翻译，不保留截图，识别结果可手动修正后再用现有服务翻译
 export function ImageLearningApp({ request, onClose, autoTranslate, online, fontSize = 18, theme = 'auto' }: { request: ImageCaptureRequest; onClose(): void; autoTranslate: boolean; online: boolean; fontSize?: number; theme?: Theme }) {
   const [phase, setPhase] = useState<ImagePhase>('selecting'); const [rect, setRect] = useState<ImageRect | null>(null); const [text, setText] = useState('');
+  const [units, setUnits] = useState<TranslationUnit[]>([]); const [blockTranslations, setBlockTranslations] = useState<Record<string, string>>({}); const [failedUnits, setFailedUnits] = useState<Record<string, string>>({});
+  const [displayMode, setDisplayMode] = useState<CaptureDisplayMode>('bilingual');
   const [translation, setTranslation] = useState(''); const [expressions, setExpressions] = useState<ContextExpression[]>([]); const [translating, setTranslating] = useState(false); const [explaining, setExplaining] = useState(false);
   const [error, setError] = useState(''); const [confidence, setConfidence] = useState<number>(); const [draft, setDraft] = useState<WordbookEntry | null>(null); const [notice, setNotice] = useState(''); const [saved, setSaved] = useState<string[]>([]);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [position, setPosition] = useState({ left: Math.max(12, innerWidth - 500), top: 60 });
+  const [settingsOpen, setSettingsOpen] = useState(false); const [preview, setPreview] = useState(''); const anchor = useRef<ImageRect | null>(null); const previewRef = useRef<HTMLImageElement>(null);
+  const knowledge = useVocabularyKnowledge(phase === 'ready', text);
+  const [position, setPosition] = useState<{ left: number; top: number; width?: number }>({ left: Math.max(12, innerWidth - 500), top: 60 });
   const gesture = useRef<{ pointerId: number; x: number; y: number; handle: ImageSelectionHandle | 'draw'; rect: ImageRect | null } | null>(null);
   const selectionViewport = useRef<ImageViewport | null>(null); const rectRef = useRef(rect); rectRef.current = rect; const phaseRef = useRef(phase); phaseRef.current = phase;
   const confirmRef = useRef<() => void>(() => {}); const overlayRef = useRef<HTMLDivElement | null>(null); const capturing = useRef(false);
-  const operation = useRef<AbortController | null>(null); const generation = useRef(0); const currentText = useRef('');
+  const operation = useRef<AbortController | null>(null); const generation = useRef(0); const currentText = useRef(''); const currentUnits = useRef<TranslationUnit[]>([]);
   const displayFont = Math.max(18, fontSize);
-  const moving = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
+  const moving = useRef<{ x: number; y: number; left: number; top: number; width?: number } | null>(null);
+  useEffect(() => {
+    void browser.storage.local.get('flowword.captureDisplay.v1').then((stored) => {
+      const savedMode = stored['flowword.captureDisplay.v1'];
+      if (savedMode === 'bilingual' || savedMode === 'original' || savedMode === 'translation') setDisplayMode(savedMode);
+    }).catch(() => {});
+  }, []);
+  function chooseDisplayMode(mode: CaptureDisplayMode) {
+    setDisplayMode(mode);
+    void browser.storage.local.set({ 'flowword.captureDisplay.v1': mode }).catch(() => {});
+  }
   // close 关闭当前图片气泡，无参数，通知后台终止本次OCR，旧网络结果不再更新本卡
   function close() { generation.current++; operation.current?.abort(); void browser.runtime.sendMessage({ type: 'FLOWWORD_IMAGE_CANCEL', requestId: request.requestId }).catch(() => {}); onClose(); }
   useEffect(() => {
@@ -69,18 +88,54 @@ export function ImageLearningApp({ request, onClose, autoTranslate, online, font
     return () => { generation.current++; operation.current?.abort(); clearInterval(timer); clearTimeout(expiry); document.removeEventListener('keydown', keyboard, true); window.removeEventListener('pagehide', close); document.removeEventListener('visibilitychange', stale); browser.runtime.onMessage.removeListener(message); };
   }, [request.requestId]);
   useEffect(() => { if (phase === 'selecting' || phase === 'adjusting') overlayRef.current?.focus({ preventScroll: true }); }, [phase]);
-  // translate 把value识别文字交给现有翻译服务，task限定整段或表达，不发送截图或网页地址
-  async function translate(value = currentText.current, task: 'translate' | 'context' = 'translate') {
+  // translate 把value识别文字交给现有翻译服务，task限定整段或表达；多块长文按编号批量对照翻译，首屏优先
+  async function translate(value = currentText.current, task: 'translate' | 'context' = 'translate', activeUnits = currentUnits.current) {
     if (location.href !== request.url) { close(); return; }
     if (!online) { setError('请先在总设置中开启联网翻译，截图仍只在本机识别'); return; }
     const sentence = value.replace(/\s+/g, ' ').trim(); if (!sentence || sentence.length > IMAGE_LIMITS.text) return;
     operation.current?.abort(); operation.current = new AbortController(); const signal = operation.current.signal; const version = ++generation.current;
-    setError(''); if (task === 'translate') { setTranslating(true); setExplaining(false); } else { setExplaining(true); setTranslating(false); }
+    setError(''); if (task === 'translate') { setTranslating(true); setExplaining(false); setBlockTranslations({}); setFailedUnits({}); } else { setExplaining(true); setTranslating(false); }
     try {
+      const translatable = activeUnits.filter((u) => u.translatable);
+      if (task === 'translate' && activeUnits.length >= 2 && translatable.length >= 1) {
+        const batches: TranslationUnit[][] = translatable.length > 6
+          ? [translatable.slice(0, 4), ...Array.from({ length: Math.ceil((translatable.length - 4) / 8) }, (_, i) => translatable.slice(4 + i * 8, 12 + i * 8))]
+          : [translatable];
+        const merged: Record<string, string> = {};
+        const failed: Record<string, string> = {};
+        for (const batch of batches) {
+          try {
+            const response = await requestLearningMessage({ type: 'FLOWWORD_TRANSLATE_BLOCKS', units: batch.map((u) => ({ id: u.id, text: u.text })) }, signal);
+            if (signal.aborted || version !== generation.current || location.href !== request.url) return;
+            if (response?.ok) {
+              Object.assign(merged, response.translations ?? {});
+              for (const unit of batch) {
+                if (!merged[unit.id]) failed[unit.id] = response.failed?.[unit.id] || '这一组翻译失败';
+              }
+            } else {
+              const msg = response?.error || '这一组翻译失败';
+              for (const unit of batch) failed[unit.id] = msg;
+            }
+          } catch (batchError) {
+            if (signal.aborted || version !== generation.current) return;
+            const msg = batchError instanceof Error ? batchError.message : '这一组翻译失败';
+            for (const unit of batch) failed[unit.id] = msg;
+          }
+          setBlockTranslations({ ...merged });
+          setFailedUnits({ ...failed });
+          if (Object.keys(merged).length > 0) setTranslation(formatTranslationText(activeUnits, merged));
+        }
+        if (Object.keys(merged).length === 0) setError(Object.values(failed)[0] || '图片文字翻译失败');
+        return;
+      }
       const response = await requestLearningMessage({ type: task === 'translate' ? 'FLOWWORD_TRANSLATE' : 'FLOWWORD_CONTEXT', sentence, context: [] }, signal);
       if (signal.aborted || version !== generation.current || location.href !== request.url) return;
       if (!response?.ok) throw new Error(response?.error || '图片文字翻译失败');
-      if (task === 'translate') { if (!hasMeaning(response.translation)) throw new Error('暂没有有效中文译文'); setTranslation(response.translation); }
+      if (task === 'translate') {
+        if (!hasMeaning(response.translation)) throw new Error('暂没有有效中文译文');
+        setTranslation(response.translation);
+        if (translatable.length === 1) setBlockTranslations({ [translatable[0]!.id]: response.translation });
+      }
       else setExpressions((response.expressions ?? []).filter((item: ContextExpression) => hasMeaning(item.meaning) && hasSourceSpan(sentence, item.text)));
     } catch (failure) { if (!signal.aborted && version === generation.current) setError(failure instanceof Error ? failure.message : '翻译失败'); }
     finally { if (version === generation.current) { setTranslating(false); setExplaining(false); } }
@@ -127,28 +182,53 @@ export function ImageLearningApp({ request, onClose, autoTranslate, online, font
       if (!sameImageViewport(viewport, { width: innerWidth, height: innerHeight, scrollX, scrollY, scale: visualViewport?.scale ?? 1 })) throw new Error('页面位置或视口已变化，请重新框选');
       area = imageRect(rectRef.current, viewport);
     } catch (failure) { setError(failure instanceof Error ? failure.message : '请重新框选'); return; }
-    capturing.current = true; const version = ++generation.current; setPhase('snapshotting'); setError('');
+    capturing.current = true; const version = ++generation.current; setPhase('snapshotting'); setError(''); setPreview('');
+    anchor.current = rectRef.current; const layout = captureCardLayout(rectRef.current, { width: innerWidth, height: innerHeight }); setPosition({ left: layout.card.x, top: layout.card.y, width: layout.card.width });   // 每次框选后宽度按选区适配，仍可拖右下角改大小
     await new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
     if (version !== generation.current || location.href !== request.url) return;
     try {
       const response = await browser.runtime.sendMessage({ type: 'FLOWWORD_IMAGE_CAPTURE', requestId: request.requestId, rect: area, viewport });
       if (version !== generation.current || location.href !== request.url) return;
       if (!response?.ok || typeof response.text !== 'string' || response.url !== request.url) throw new Error(response?.error || '本地图片识别失败');
-      currentText.current = response.text; setText(response.text); setConfidence(response.confidence); setPhase('ready');
-      if (autoTranslate && online) void translate(response.text);
+      const nextUnits: TranslationUnit[] = Array.isArray(response.units) && response.units.length ? response.units : layoutOcrText(response.text).units;
+      currentText.current = response.text; currentUnits.current = nextUnits;
+      setText(response.text); setUnits(nextUnits); setBlockTranslations({}); setConfidence(response.confidence); setPreview(typeof response.preview === 'string' ? response.preview : ''); setPhase('ready');
+      if (autoTranslate && online) void translate(response.text, 'translate', nextUnits);
     } catch (failure) { if (version === generation.current) { setPhase('error'); setError(failure instanceof Error ? failure.message : '图片识别失败'); } }
     finally { capturing.current = false; }
   }
   confirmRef.current = () => { void confirmSelection(); };
+  // 预览图出现时让它从原选区位置沿弧线飞到卡片顶部，与桌面框选的过渡一致
+  useLayoutEffect(() => { if (preview && previewRef.current && anchor.current) { const from = anchor.current; anchor.current = null; const img = previewRef.current; void img.decode().catch(() => {}).then(() => flyFrom(img, from, { duration: 420 })); } }, [preview]);
+  // stateOf 汇总表达在本机的掌握状态，value 为表达原文，只决定颜色
+  function stateOf(value: string) { const key = knowledgeKey(value); const feedback = knowledge.snapshot.records.find((record) => record.id === key)?.knowledge; if (feedback === 'unknown') return 'unknown' as const; return feedback === 'known' || knowledge.snapshot.masteredKeys.includes(key) ? 'known' as const : saved.includes(value) ? 'saved' as const : 'new' as const; }
+  // retryUnit 对单个失败的组单独补译，不影响已译好的其他组
+  async function retryUnit(unit: TranslationUnit) {
+    if (location.href !== request.url || !online) return;
+    const version = generation.current;
+    setFailedUnits((prev) => { const next = { ...prev }; delete next[unit.id]; return next; });
+    try {
+      const response = await requestLearningMessage({ type: 'FLOWWORD_TRANSLATE', sentence: unit.text, context: [] }, new AbortController().signal);
+      if (version !== generation.current || location.href !== request.url) return;
+      if (!response?.ok || !hasMeaning(response.translation)) throw new Error(response?.error || '补译失败');
+      setBlockTranslations((prev) => {
+        const next = { ...prev, [unit.id]: response.translation };
+        setTranslation(formatTranslationText(currentUnits.current, next));
+        return next;
+      });
+    } catch (failure) {
+      if (version === generation.current) setFailedUnits((prev) => ({ ...prev, [unit.id]: failure instanceof Error ? failure.message : '补译失败' }));
+    }
+  }
   // editText 修改value本地OCR结果，立即取消旧翻译并清除关联收藏状态，避免把旧译文配给新原文
-  function editText(value: string) { generation.current++; operation.current?.abort(); currentText.current = value; setText(value); setTranslation(''); setExpressions([]); setDraft(null); setSaved([]); setTranslating(false); setExplaining(false); }
+  function editText(value: string) { generation.current++; operation.current?.abort(); const nextUnits = layoutOcrText(value).units; currentText.current = value; currentUnits.current = nextUnits; setText(value); setUnits(nextUnits); setBlockTranslations({}); setFailedUnits({}); setTranslation(''); setExpressions([]); setDraft(null); setSaved([]); setTranslating(false); setExplaining(false); }
   // collect 创建textValue对应收藏草稿，meaning为用户已看到的有效中文义，类型可由表单调整
   // 来源是当前网页的图片OCR，超过两千字符的上下文仅保留包含目标词的真实识别文字窗口
-  function collect(textValue: string, meaning: string, kind: WordbookEntry['kind'], part = '未分类') {
+  function collect(textValue: string, meaning: string, kind: WordbookEntry['kind'], part = '未分类', unitContext?: string) {
     if (location.href !== request.url) { close(); return; }
-    const raw = currentText.current; const index = Math.max(0, raw.toLowerCase().indexOf(textValue.toLowerCase())); const begin = Math.max(0, Math.min(index - 500, raw.length - 2000)); const sentence = raw.length <= 2000 ? raw : raw.slice(begin, begin + 2000);
+    const raw = unitContext ?? currentText.current; const index = Math.max(0, raw.toLowerCase().indexOf(textValue.toLowerCase())); const begin = Math.max(0, Math.min(index - 500, raw.length - 2000)); const sentence = raw.length <= 2000 ? raw : raw.slice(begin, begin + 2000);
     const now = Date.now(); setDraft({ id: '', kind, text: textValue, lemma: textValue, translation: meaning, partOfSpeech: part, examTags: [], tags: ['图片OCR'], createdAt: now, updatedAt: now,
-      contexts: [{ source: { kind: 'web' }, url: request.url, title: request.title, sentence, ...(raw.length <= 2000 && translation ? { translation } : {}) }] });
+      contexts: [{ source: { kind: 'web' }, url: request.url, title: request.title, sentence, ...(sentence.length <= 2000 && (unitContext ? meaning : translation) ? { translation: unitContext ? meaning : translation } : {}) }] });
   }
   // save 保存用户确认后的entry，不再截图或调用模型，后台确认成功后才标记已加入
   async function save(entry: WordbookEntry) { const version = generation.current; if (location.href !== request.url) throw new Error('页面已切换，请重新框选'); const result = await browser.runtime.sendMessage({ type: 'FLOWWORD_BOOK_SAVE', entry }); if (!result?.ok) throw new Error(result?.error || '收藏失败'); if (version === generation.current) { setSaved((old) => [...old, entry.text]); setDraft(null); setNotice('已加入单词本'); } }
@@ -163,18 +243,17 @@ export function ImageLearningApp({ request, onClose, autoTranslate, online, font
       <button type="button" className="fw-image-confirm" onClick={(event) => { if (event.nativeEvent.isTrusted) void confirmSelection(); }}>识别翻译</button><button type="button" onClick={restartSelection}>重新框选</button><button type="button" onClick={close}>取消</button>
     </div>}
   </div>;
-  return <section className="fw-app fw-selection fw-image-result" data-theme={theme} data-expanded="true" aria-label="FlowWord 图片翻译" style={{ ...position, height: settingsOpen ? Math.min(640, innerHeight - position.top - 12) : undefined, maxHeight: Math.max(180, innerHeight - position.top - 12), resize: 'both', overflow: 'hidden', minWidth: 240, minHeight: 180, fontSize: displayFont, '--fw-font': `${displayFont}px` } as React.CSSProperties}>
-    <header data-draggable="true" onPointerDown={(event) => { if ((event.target as Element).closest('button')) return; moving.current = { x: event.clientX, y: event.clientY, ...position }; event.currentTarget.setPointerCapture(event.pointerId); }} onPointerMove={(event) => { const move = moving.current; if (move) setPosition({ left: Math.max(12, Math.min(innerWidth - 240, move.left + event.clientX - move.x)), top: Math.max(12, Math.min(innerHeight - 100, move.top + event.clientY - move.y)) }); }} onPointerUp={() => { moving.current = null; }}>
+  return <section className="fw-app fw-selection fw-image-result" data-theme={theme} data-expanded="true" aria-label="FloWord 图片翻译" style={{ ...position, height: settingsOpen ? Math.min(640, innerHeight - position.top - 12) : undefined, maxHeight: Math.max(180, innerHeight - position.top - 12), resize: 'both', overflow: 'hidden', minWidth: 240, minHeight: 180, fontSize: displayFont, '--fw-font': `${displayFont}px` } as React.CSSProperties}>
+    <header data-draggable="true" onPointerDown={(event) => { if ((event.target as Element).closest('button')) return; moving.current = { x: event.clientX, y: event.clientY, ...position }; event.currentTarget.setPointerCapture(event.pointerId); }} onPointerMove={(event) => { const move = moving.current; if (move) setPosition({ left: Math.max(12, Math.min(innerWidth - 240, move.left + event.clientX - move.x)), top: Math.max(12, Math.min(innerHeight - 100, move.top + event.clientY - move.y)), width: move.width }); }} onPointerUp={() => { moving.current = null; }}>
       <span className="fw-selection-brand"><FlowMark size={18} /></span><strong>图片翻译</strong><span className="fw-selection-actions"><button type="button" onClick={() => setSettingsOpen((value) => !value)}>{settingsOpen ? '返回翻译' : '设置'}</button><button type="button" className="fw-icon-button" onClick={close} aria-label="关闭图片翻译"><Icon name="close" size={18} /></button></span>
     </header><div className="fw-selection-content">
       {settingsOpen && <EmbeddedSettings view="image" />}
-      {phase === 'recognizing' && <p role="status">正在本机识别图片文字，截图不会上传</p>}
+      {!settingsOpen && preview && <figure className="fw-capture-figure"><img ref={previewRef} src={preview} alt="框选区域截图" draggable={false} /></figure>}
+      {phase === 'recognizing' && <CaptureBody recognizing text="" onText={() => {}} translation="" translating={false} expressions={[]} explaining={false} saved={saved} stateOf={stateOf} snapshot={knowledge.snapshot} onRefresh={knowledge.refresh} onCollect={() => {}} />}
       {phase === 'ready' && !draft && !settingsOpen && <>
-        <label className="fw-image-text">识别文字，可修改<textarea aria-label="图片识别文字" lang="en" maxLength={IMAGE_LIMITS.text} value={text} onChange={(event) => editText(event.target.value)} /></label>
-        <div className="fw-selection-result-actions"><button className="fw-selection-primary" type="button" disabled={translating || !text.trim()} onClick={() => void translate()}>{translating ? '正在翻译' : translation ? '重试翻译' : '翻译文字'}</button><button type="button" disabled={explaining || !text.trim()} onClick={() => void translate(undefined, 'context')}>{explaining ? '正在释义' : '词语释义'}</button><button type="button" onClick={() => void navigator.clipboard.writeText(text).then(() => setNotice('已复制识别文字')).catch(() => setNotice('复制失败，请手动选择'))}>复制文字</button></div>
-        {translation && <><p className="fw-selection-translation">{translation}</p><button type="button" className="fw-retry" disabled={saved.includes(text) || text.length > 2000} onClick={() => collect(text, translation, 'sentence')}>{saved.includes(text) ? '已加入' : '收藏这段文字'}</button></>}
+        <CaptureBody text={text} onText={editText} textLabel="图片识别文字" translation={translation} translating={translating} expressions={expressions} explaining={explaining} saved={saved} stateOf={stateOf} snapshot={knowledge.snapshot} onRefresh={knowledge.refresh} onCollect={(value, meaning, kind, part) => collect(value, meaning, kind, part)} units={units} blockTranslations={blockTranslations} failedUnits={failedUnits} onRetryUnit={(unit) => void retryUnit(unit)} displayMode={displayMode} onDisplayMode={chooseDisplayMode} onCollectUnit={(unit, zh) => collect(unit.text, zh, 'sentence', '句子', unit.text)} />
+        <div className="fw-selection-result-actions"><button className="fw-selection-primary" type="button" disabled={translating || !text.trim()} onClick={() => void translate()}>{translating ? '正在翻译' : translation ? '重试翻译' : '翻译文字'}</button><button type="button" disabled={explaining || !text.trim()} onClick={() => void translate(undefined, 'context')}>{explaining ? '正在释义' : '词语释义'}</button><button type="button" onClick={() => void navigator.clipboard.writeText(text).then(() => setNotice('已复制识别文字')).catch(() => setNotice('复制失败，请手动选择'))}><Icon name="copy" size={16} />复制原文</button>{translation && <button type="button" onClick={() => void navigator.clipboard.writeText(translation).then(() => setNotice('已复制译文')).catch(() => setNotice('复制失败，请手动选择'))}><Icon name="copy" size={16} />复制译文</button>}{units.length >= 2 && Object.keys(blockTranslations).length > 0 && <button type="button" onClick={() => void navigator.clipboard.writeText(formatBilingualText(units, blockTranslations)).then(() => setNotice('已复制对照')).catch(() => setNotice('复制失败，请手动选择'))}><Icon name="copy" size={16} />复制对照</button>}{translation && <button type="button" disabled={saved.includes(text) || text.length > 2000} onClick={() => collect(text, translation, 'sentence')}><Icon name="bookmark" size={16} />{saved.includes(text) ? '已加入' : '收藏这段文字'}</button>}</div>
         {text.length > 2000 && <p className="fw-selection-muted">整段收藏最多两千字符，可先精简识别文字再收藏</p>}
-        {expressions.map((item) => <article key={item.text} className="fw-candidate" data-state={saved.includes(item.text) ? 'saved' : 'new'}><div className="fw-candidate-title"><strong lang="en">{item.text}</strong><span className="fw-kind">{item.partOfSpeech}</span><button type="button" data-saved={saved.includes(item.text)} disabled={saved.includes(item.text)} onClick={() => collect(item.text, item.meaning, item.kind, item.partOfSpeech)}>{saved.includes(item.text) ? '已加入' : '收藏'}</button></div><p>{item.meaning}</p></article>)}
         <p className="fw-selection-muted">本地 OCR{confidence !== undefined ? ` · 识别置信度 ${Math.round(confidence)}%` : ''} · 请核对专有名词和小字</p>
       </>}
       {draft && !settingsOpen && <SaveEntryForm draft={draft} onSave={save} onCancel={() => setDraft(null)} />}

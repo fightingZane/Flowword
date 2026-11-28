@@ -1,6 +1,6 @@
 import { browser } from 'wxt/browser';
 import type { LearningContext } from '../core/types';
-import { validateContext } from '../storage/data-validation';
+import { contextIdentity, validateContext } from '../storage/data-validation';
 export interface LearningHistoryItem { id: string; context: LearningContext; viewedAt: number }
 
 // historyDatabase 打开独立最近学习库，无参数，不写收藏/复习状态，只保留最近二十句及来源断点
@@ -17,7 +17,7 @@ export async function historyOperation(action: 'append' | 'list' | 'clear', inpu
     else {
       const read = store.getAll(); read.onsuccess = () => {
         result = read.result as LearningHistoryItem[];
-        if (context) { const id = JSON.stringify([context.url, context.videoKey, context.time, context.sentence]); const previous = result.find((row) => row.id === id); const viewedAt = Math.max(Date.now(), ...result.map((row) => row.viewedAt + 1)); const item = { id, context: { ...context, translation: context.translation ?? previous?.context.translation }, viewedAt }; store.put(item); result = [...result.filter((row) => row.id !== id), item]; }
+        if (context) { const id = context.source?.kind === 'desktop' ? contextIdentity(context) : JSON.stringify([context.url, context.videoKey, context.time, context.sentence]); const previous = result.find((row) => row.id === id); const viewedAt = Math.max(Date.now(), ...result.map((row) => row.viewedAt + 1)); const item = { id, context: { ...context, translation: context.translation ?? previous?.context.translation }, viewedAt }; store.put(item); result = [...result.filter((row) => row.id !== id), item]; }
         result.sort((left, right) => right.viewedAt - left.viewedAt || left.id.localeCompare(right.id)); if (action === 'append') for (const row of result.slice(20)) store.delete(row.id); result = result.slice(0, 20);
       };
     }

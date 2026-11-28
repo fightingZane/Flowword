@@ -117,7 +117,9 @@ export async function handleImageMessage(message: unknown, sender: Browser.runti
     const result = await Promise.race([browser.runtime.sendMessage({ type: 'FLOWWORD_OCR_RUN', target: 'offscreen', requestId: current.id, screenshot, rect, viewport }), timeout]);
     assertImageSession(current); await checkImageEnabled(current.url);
     if (!result?.ok || typeof result.text !== 'string' || result.text.length > IMAGE_LIMITS.text || !Number.isFinite(result.confidence)) throw new Error(result?.error || '本地OCR未返回有效文字');
-    return { ok: true, text: result.text, confidence: result.confidence, url: current.url, title: current.title };
+    const preview = typeof result.preview === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(result.preview) && result.preview.length < 1_000_000 ? { preview: result.preview } : {};
+    const layout = Array.isArray(result.blocks) && Array.isArray(result.units) ? { blocks: result.blocks, units: result.units, defaultMode: result.defaultMode } : {};
+    return { ok: true, text: result.text, confidence: result.confidence, url: current.url, title: current.title, ...layout, ...preview };
   } catch (error) { return { ok: false, error: error instanceof Error ? error.message : '本地识别失败，请重新框选' }; }
   finally { clearTimeout(timer); if (session === current) { await closeOcrDocument(); session = undefined; } }
 }

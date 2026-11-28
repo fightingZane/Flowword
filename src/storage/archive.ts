@@ -1,16 +1,53 @@
 import type { EntryPage, EntryPatch, EntryQuery, LearningContext, ReviewGrade, ReviewState, SourceKind, WordbookEntry } from '../core/types';
-import { BACKUP_LIMITS, mergeEntries, safeSourceUrl, sourceKind, validTime, validateContext, validateEntry, validatePatch } from './data-validation';
+import { isReviewGrade, scheduleReview } from '../core/review-schedule';
+import { BACKUP_LIMITS, desktopProgram, mergeEntries, safeSourceUrl, sourceKind, validTime, validateContext, validateEntry, validatePatch } from './data-validation';
 
 export { BACKUP_LIMITS, safeSourceUrl } from './data-validation';
 export interface ArchiveContext extends LearningContext {}
-export interface ArchiveSource { id: string; kind?: SourceKind; url: string; title: string; updatedAt: number; thumbnail?: string }
+export interface ArchiveSource { id: string; kind?: SourceKind; url?: string; process?: string; title: string; updatedAt: number; thumbnail?: string }
 export type ArchiveVideo = ArchiveSource;
 export interface ArchiveCapture extends ArchiveContext { id: string; sourceId?: string; videoId?: string }
 export interface ArchiveOccurrence { id: string; entryId: string; captureId: string; text: string; translation: string; createdAt: number; updatedAt?: number }
 export interface ArchiveSnapshot { videos: ArchiveVideo[]; sources?: ArchiveSource[]; captures: ArchiveCapture[]; occurrences: ArchiveOccurrence[] }
 export interface ResolvedOccurrence extends ArchiveOccurrence { capture: ArchiveCapture }
-export interface WordbookBackup { version: 4; exportedAt: string; entries: WordbookEntry[]; archive: { sources: ArchiveSource[]; captures: ArchiveCapture[]; occurrences: ArchiveOccurrence[] } }
+export interface WordbookBackup { version: 5; exportedAt: string; entries: WordbookEntry[]; archive: { sources: ArchiveSource[]; captures: ArchiveCapture[]; occurrences: ArchiveOccurrence[] } }
 export interface ReviewCard { entry: WordbookEntry; contexts: ResolvedOccurrence[] }
+interface StudyActivity { newWords: number; reviews: number; saves: number }
+const ACTIVITY_KEY = 'study-activity-v1';
+const emptyActivity = (): StudyActivity => ({ newWords: 0, reviews: 0, saves: 0 });
+
+function localDayStamp(date: Date): string {
+  return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map(value => String(value).padStart(2, '0')).join('-');
+}
+
+// recordStudyActivity 与收藏或评分一起提交，只存日期和数量
+async function recordStudyActivity(tx: IDBTransaction, type: 'save' | 'review', word = false) {
+  const meta = tx.objectStore('meta');
+  const stored = await requestValue(meta.get(ACTIVITY_KEY)) as { id: string; rows?: Record<string, StudyActivity> } | undefined;
+  const rows: Record<string, StudyActivity> = { ...(stored?.rows ?? {}) };
+  const key = localDayStamp(new Date());
+  const entry = { ...(rows[key] ?? emptyActivity()) };
+  if (type === 'review') entry.reviews++;
+  else { entry.saves++; if (word) entry.newWords++; }
+  rows[key] = entry;
+  meta.put({ id: ACTIVITY_KEY, rows });
+}
+
+// studyActivity 返回近八周每日新词、复习次数与连续学习天数
+export async function studyActivity() {
+  const db = await canonicalDatabase();
+  return transact(db, ['meta'], 'readonly', async tx => {
+    const stored = await requestValue(tx.objectStore('meta').get(ACTIVITY_KEY)) as { id: string; rows?: Record<string, StudyActivity> } | undefined;
+    const rows = stored?.rows ?? {};
+    const today = new Date();
+    const dayAt = (offset: number) => localDayStamp(new Date(today.getFullYear(), today.getMonth(), today.getDate() - offset));
+    const days = Array.from({ length: 56 }, (_, index) => { const day = dayAt(55 - index); return { day, ...(rows[day] ?? emptyActivity()) }; });
+    let offset = rows[dayAt(0)] ? 0 : 1;
+    let streak = 0;
+    while (rows[dayAt(offset)]) { streak++; offset++; }
+    return { days, streak };
+  });
+}
 interface UndoRecord { id: string; expiresAt: number; entries: WordbookEntry[]; occurrences: ArchiveOccurrence[] }
 const STORES = ['entries', 'videos', 'captures', 'occurrences', 'meta', 'undo'];
 const UNDO_AGE = 24 * 60 * 60 * 1000;
@@ -112,6 +149,7 @@ export function canonicalDatabase(): Promise<IDBDatabase> {
 // videoDisplayMetadata 从video已保存来源推导站点和可选封面，不发起网络请求
 // thumbnail仅供用户主动点击加载，其他网站始终显示本地占位
 export function videoDisplayMetadata(video: ArchiveVideo): { site: string; thumbnail?: string } {
+  if (video.kind === 'desktop') return { site: '桌面 · ' + video.process };
   const source = safeSourceUrl(video.url, video.kind === 'web'); if (!source) return { site: '未知来源' };
   const url = new URL(source); const site = url.hostname.replace(/^www\./, '');
   const id = /(^|\.)youtube\.com$/.test(url.hostname) ? url.searchParams.get('v') : url.hostname === 'youtu.be' ? url.pathname.slice(1) : undefined;
@@ -121,6 +159,10 @@ export function videoDisplayMetadata(video: ArchiveVideo): { site: string; thumb
 // sourceIdentity 为context生成稳定来源身份，网页保留路由并与同地址的视频分开
 // url须已通过来源校验，视频沿用旧键，网页不删除可能属于正文路由的hash
 export function sourceIdentity(context: ArchiveContext): string {
+  if (sourceKind(context) === 'desktop') {
+    const process = desktopProgram(context.source?.desktop?.process); if (!process) throw new Error('桌面来源无效');
+    return 'desktop:' + process;
+  }
   if (sourceKind(context) === 'web') {
     const url = safeSourceUrl(context.url, true); if (!url) throw new Error('网页来源地址无效'); return `web:${url}`;
   }
@@ -137,6 +179,7 @@ export function videoIdentity(context: ArchiveContext): string { return sourceId
 // captureIdentity 为context生成稳定捕获键，sourceId为已验证来源身份
 // 视频保持旧ID，网页采用真实句子及选文定位，不创建虚构秒数
 function captureIdentity(context: ArchiveContext, sourceId = sourceIdentity(context)): string {
+  if (sourceKind(context) === 'desktop') return JSON.stringify([sourceId, context.source?.desktop?.method, context.title ?? '', context.time ?? null, context.sentence]);
   const quote = context.source?.quote;
   return sourceKind(context) === 'web' ? JSON.stringify([sourceId, 'web', context.sentence, quote?.exact ?? '', quote?.prefix ?? '', quote?.suffix ?? ''])
     : JSON.stringify([sourceId, context.time, context.sentence]);
@@ -145,6 +188,7 @@ function captureIdentity(context: ArchiveContext, sourceId = sourceIdentity(cont
 // videoSourceLink 根据context来源与秒数生成回看链接，无效来源返回空字符串
 // 普通网站采用媒体时间片段，网站可能忽略时间参数，不承诺所有站点支持定位
 export function videoSourceLink(context: ArchiveContext): string {
+  if (sourceKind(context) === 'desktop') return '';
   const web = sourceKind(context) === 'web'; const source = safeSourceUrl(context.url, web); if (!source) return '';
   if (web) return source;
   if (typeof context.time !== 'number' || !Number.isFinite(context.time) || context.time < 0) return '';
@@ -161,7 +205,9 @@ export function sourceLink(context: ArchiveContext): string { return videoSource
 // 已有occurrence保留当次词义，不能用词条当前通用义覆盖其他视频的历史语义
 async function writeArchive(tx: IDBTransaction, entry: WordbookEntry, preserve = false): Promise<void> {
   for (const context of entry.contexts) {
-    const kind = sourceKind(context); const url = safeSourceUrl(context.url, kind === 'web'); if (!url) continue;
+    const kind = sourceKind(context); const url = safeSourceUrl(context.url, kind === 'web');
+    const process = kind === 'desktop' ? context.source?.desktop?.process : undefined;
+    if (!url && !process) continue;
     const videoId = sourceIdentity({ ...context, url }); const captureId = captureIdentity(context, videoId);
     const videos = tx.objectStore('videos'); const captures = tx.objectStore('captures'); const occurrences = tx.objectStore('occurrences');
     const [oldVideo, oldCapture, oldOccurrence] = await Promise.all([
@@ -169,7 +215,7 @@ async function writeArchive(tx: IDBTransaction, entry: WordbookEntry, preserve =
       requestValue(occurrences.get(JSON.stringify([entry.id, captureId]))) as Promise<ArchiveOccurrence | undefined>,
     ]);
     if (oldVideo && (oldVideo.kind ?? 'video') !== kind) throw new Error('来源标识与已有来源类型冲突，尚未覆盖原资料');
-    if (!preserve || !oldVideo) videos.put({ id: videoId, kind, url, title: context.title || oldVideo?.title || new URL(url).hostname, updatedAt: Math.max(entry.updatedAt, oldVideo?.updatedAt ?? 0), thumbnail: safeSourceUrl(context.thumbnail) || oldVideo?.thumbnail });
+    if (!preserve || !oldVideo) videos.put({ id: videoId, kind, url, process, title: kind === 'desktop' ? '桌面 · ' + process : context.title || oldVideo?.title || new URL(url!).hostname, updatedAt: Math.max(entry.updatedAt, oldVideo?.updatedAt ?? 0), thumbnail: safeSourceUrl(context.thumbnail) || oldVideo?.thumbnail });
     if (!preserve || !oldCapture) captures.put({ ...context, id: captureId, sourceId: videoId, ...(kind === 'video' ? { videoId, end: context.end ?? oldCapture?.end } : {}), url, title: context.title || oldCapture?.title, translation: context.translation || oldCapture?.translation });
     if (!oldOccurrence) occurrences.put({ id: JSON.stringify([entry.id, captureId]), entryId: entry.id, captureId, text: entry.text, translation: entry.translation, createdAt: entry.createdAt });
   }
@@ -201,7 +247,10 @@ export async function saveCanonical(value: unknown, replaceId?: string, restorin
       }
       entries.delete(replaceId);
     }
-    entries.put(saved); await writeArchive(tx, { ...next, id: saved.id, createdAt: saved.createdAt, updatedAt: saved.updatedAt }, restoring); return saved;
+    entries.put(saved);
+    await writeArchive(tx, { ...next, id: saved.id, createdAt: saved.createdAt, updatedAt: saved.updatedAt }, restoring);
+    if (!restoring && !previous) await recordStudyActivity(tx, 'save', saved.kind === 'word');
+    return saved;
   });
 }
 
@@ -279,7 +328,7 @@ export async function queryEntries(query: EntryQuery = {}): Promise<EntryPage> {
   if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new Error('分页范围无效，每页最多100条');
   if (query.search !== undefined && (typeof query.search !== 'string' || query.search.length > 2000)) throw new Error('搜索内容无效');
   if (query.sort && !['recent', 'alphabet', 'kind', 'time'].includes(query.sort)) throw new Error('排序方式无效');
-  if (query.sourceKind !== undefined && !['video', 'web'].includes(query.sourceKind)) throw new Error('来源类型筛选无效');
+  if (query.sourceKind !== undefined && !['video', 'web', 'desktop'].includes(query.sourceKind)) throw new Error('来源类型筛选无效');
   if ((query.sourceId !== undefined && typeof query.sourceId !== 'string') || (query.videoId !== undefined && typeof query.videoId !== 'string') || (query.sourceId && query.videoId && query.sourceId !== query.videoId)) throw new Error('来源筛选标识无效或冲突');
   const selectedSource = query.sourceId || query.videoId;
   const db = await canonicalDatabase();
@@ -421,34 +470,40 @@ function assertBackupSize(backup: WordbookBackup): void {
 export function validateBackup(value: unknown): WordbookBackup {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('备份格式无效');
   const backup = value as { version?: unknown; entries?: unknown; archive?: unknown; exportedAt?: unknown };
-  if (![1, 2, 3, 4].includes(backup.version as number) || !Array.isArray(backup.entries) || backup.entries.length > BACKUP_LIMITS.entries) throw new Error('备份版本或条目数量无效');
+  if (![1, 2, 3, 4, 5].includes(backup.version as number) || !Array.isArray(backup.entries) || backup.entries.length > BACKUP_LIMITS.entries) throw new Error('备份版本或条目数量无效');
   const entries = backup.entries.map((entry) => validateEntry(entry, true, true)); if (new Set(entries.map((entry) => entry.id)).size !== entries.length) throw new Error('备份包含重复词条标识');
-  if (backup.version !== 4 && entries.some((entry) => entry.contexts.some((context) => sourceKind(context) === 'web'))) throw new Error('网页来源需要版本四备份，旧备份不能混入网页资料');
+  const modern = backup.version === 4 || backup.version === 5;
+  if (backup.version !== 5 && entries.some((entry) => entry.contexts.some((context) => sourceKind(context) === 'desktop'))) throw new Error('桌面来源需要版本五备份');
+  if (!modern && entries.some((entry) => entry.contexts.some((context) => sourceKind(context) === 'web'))) throw new Error('网页来源需要版本四备份，旧备份不能混入网页资料');
   const ids = new Set(entries.map((entry) => entry.id)); const oldIds = new Map<string, string>();
   backup.entries.forEach((raw, index) => { if (raw && typeof raw.id === 'string') oldIds.set(raw.id, entries[index]!.id); });
   const archive: WordbookBackup['archive'] = { sources: [], captures: [], occurrences: [] };
   if (backup.archive === undefined && backup.version !== 1) throw new Error('备份缺少完整归档');
   if (backup.archive !== undefined) {
     if (!backup.archive || typeof backup.archive !== 'object') throw new Error('备份归档无效'); const raw = backup.archive as ArchiveSnapshot;
-    const sourceRows = backup.version === 4 ? raw.sources : raw.videos;
+    const sourceRows = modern ? raw.sources : raw.videos;
     if (!Array.isArray(sourceRows) || !Array.isArray(raw.captures) || !Array.isArray(raw.occurrences) || sourceRows.length > BACKUP_LIMITS.videos || raw.captures.length > BACKUP_LIMITS.captures || raw.occurrences.length > BACKUP_LIMITS.occurrences) throw new Error('归档数量无效或超过备份上限');
     const captureIds = new Map<string, string>(); const sourceKinds = new Map<string, SourceKind>();
     for (const source of sourceRows) {
-      const kind = backup.version === 4 ? source?.kind : 'video';
-      if (!source || !['video', 'web'].includes(kind ?? '') || typeof source.id !== 'string' || !source.id || source.id.length > 2100 || !safeSourceUrl(source.url, kind === 'web') || typeof source.title !== 'string' || source.title.length > 300 || !validTime(source.updatedAt) || sourceKinds.has(source.id) || (source.thumbnail !== undefined && !safeSourceUrl(source.thumbnail))) throw new Error('备份来源资料无效或重复');
-      sourceKinds.set(source.id, kind!); archive.sources.push({ id: source.id, kind, url: safeSourceUrl(source.url, kind === 'web')!, title: source.title, updatedAt: source.updatedAt, ...(source.thumbnail ? { thumbnail: safeSourceUrl(source.thumbnail) } : {}) });
+      const kind = modern ? source?.kind : 'video';
+      const process = kind === 'desktop' ? desktopProgram(source?.process) : undefined;
+      const url = kind === 'desktop' ? undefined : safeSourceUrl(source?.url, kind === 'web');
+      if (!source || !['video', 'web', 'desktop'].includes(kind ?? '') || typeof source.id !== 'string' || !source.id || source.id.length > 2100 || typeof source.title !== 'string' || source.title.length > 300 || !validTime(source.updatedAt) || sourceKinds.has(source.id)) throw new Error('备份来源资料无效或重复');
+      if (kind === 'desktop' ? backup.version !== 5 || !process || source.id !== 'desktop:' + process || source.url !== undefined || source.thumbnail !== undefined : !url || (source.thumbnail !== undefined && !safeSourceUrl(source.thumbnail))) throw new Error('备份来源资料无效');
+      sourceKinds.set(source.id, kind!);
+      archive.sources.push({ id: source.id, kind, ...(url ? { url } : {}), ...(process ? { process } : {}), title: source.title, updatedAt: source.updatedAt, ...(source.thumbnail ? { thumbnail: safeSourceUrl(source.thumbnail) } : {}) });
       if (kind === 'web' && source.id !== `web:${safeSourceUrl(source.url, true)}`) throw new Error('网页来源身份与链接不一致');
     }
     const canonicalIds = new Set<string>();
     for (const capture of raw.captures) {
       if (!capture || typeof capture.id !== 'string' || !capture.id) throw new Error('备份捕获关联无效');
-      const rawSourceId = backup.version === 4 ? capture.sourceId : capture.videoId;
+      const rawSourceId = modern ? capture.sourceId : capture.videoId;
       if (typeof rawSourceId !== 'string' || !sourceKinds.has(rawSourceId)) throw new Error('备份捕获来源关联无效');
       const kind = sourceKinds.get(rawSourceId)!;
-      if (sourceKind(capture) !== kind || (kind === 'web' && capture.videoId !== undefined) || (capture.videoId !== undefined && capture.videoId !== rawSourceId)) throw new Error('来源类型和捕获关联不一致');
+      if (sourceKind(capture) !== kind || (kind !== 'video' && capture.videoId !== undefined) || (capture.videoId !== undefined && capture.videoId !== rawSourceId)) throw new Error('来源类型和捕获关联不一致');
       const context = validateContext({ ...capture, ...(kind === 'video' ? { videoKey: capture.videoKey ?? rawSourceId } : {}) }, true)!;
       const sourceId = sourceIdentity(context); const id = captureIdentity(context, sourceId);
-      if (backup.version === 4 && sourceId !== rawSourceId) throw new Error('来源身份与原文定位不一致');
+      if (modern && sourceId !== rawSourceId) throw new Error('来源身份与原文定位不一致');
       if (captureIds.has(capture.id) || canonicalIds.has(id)) throw new Error('备份包含重复捕获身份'); captureIds.set(capture.id, id); canonicalIds.add(id);
       archive.captures.push({ ...context, id, sourceId, ...(kind === 'video' ? { videoId: sourceId } : {}) });
     }
@@ -461,15 +516,16 @@ export function validateBackup(value: unknown): WordbookBackup {
       archive.occurrences.push({ id, entryId, captureId, text: occurrence.text, translation: occurrence.translation, createdAt: occurrence.createdAt, ...(occurrence.updatedAt !== undefined ? { updatedAt: occurrence.updatedAt } : {}) });
     }
     const sources = new Map(archive.sources.map((source) => [source.id, source]));
-    for (const capture of archive.captures) if (!sources.has(capture.sourceId!)) sources.set(capture.sourceId!, { id: capture.sourceId!, kind: sourceKind(capture), url: capture.url, title: capture.title || new URL(capture.url).hostname, updatedAt: Date.now(), thumbnail: capture.thumbnail }); archive.sources = [...sources.values()];
+    for (const capture of archive.captures) if (!sources.has(capture.sourceId!)) sources.set(capture.sourceId!, { id: capture.sourceId!, kind: sourceKind(capture), url: capture.url, title: capture.title || (capture.url ? new URL(capture.url).hostname : '桌面'), updatedAt: Date.now(), thumbnail: capture.thumbnail });
+    archive.sources = [...sources.values()];
   }
-  const result: WordbookBackup = { version: 4, exportedAt: typeof backup.exportedAt === 'string' ? backup.exportedAt : new Date().toISOString(), entries, archive }; assertBackupSize(result); return result;
+  const result: WordbookBackup = { version: 5, exportedAt: typeof backup.exportedAt === 'string' ? backup.exportedAt : new Date().toISOString(), entries, archive }; assertBackupSize(result); return result;
 }
 
 // exportBackup 在同一只读事务导出query指定视频或完整词本，含完整语境与复习计划
 // 不含配置和密钥，先检查统一上限，生成备份可由importBackup原样恢复
 export async function exportBackup(query: { videoId?: string; sourceId?: string; sourceKind?: SourceKind } = {}): Promise<WordbookBackup> {
-  if (!query || typeof query !== 'object' || (query.videoId !== undefined && typeof query.videoId !== 'string') || (query.sourceId !== undefined && typeof query.sourceId !== 'string') || (query.sourceKind !== undefined && !['video', 'web'].includes(query.sourceKind)) || (query.videoId && query.sourceId && query.videoId !== query.sourceId)) throw new Error('导出范围无效');
+  if (!query || typeof query !== 'object' || (query.videoId !== undefined && typeof query.videoId !== 'string') || (query.sourceId !== undefined && typeof query.sourceId !== 'string') || (query.sourceKind !== undefined && !['video', 'web', 'desktop'].includes(query.sourceKind)) || (query.videoId && query.sourceId && query.videoId !== query.sourceId)) throw new Error('导出范围无效');
   const selectedSource = query.sourceId || query.videoId; const scoped = !!selectedSource || !!query.sourceKind; const db = await canonicalDatabase();
   return transact(db, ['entries', 'videos', 'captures', 'occurrences'], 'readonly', async (tx) => {
     const [allEntries, allVideos, allCaptures, allOccurrences] = await Promise.all(['entries', 'videos', 'captures', 'occurrences'].map((name) => requestValue(tx.objectStore(name).getAll())));
@@ -477,7 +533,7 @@ export async function exportBackup(query: { videoId?: string; sourceId?: string;
     const captures = (allCaptures as ArchiveCapture[]).filter((capture) => sourceIds.has((capture.sourceId ?? capture.videoId)!)); const captureIds = new Set(captures.map((capture) => capture.id));
     const occurrences = (allOccurrences as ArchiveOccurrence[]).filter((occurrence) => captureIds.has(occurrence.captureId)); const entryIds = new Set(occurrences.map((occurrence) => occurrence.entryId));
     const entries = (allEntries as WordbookEntry[]).filter((entry) => !scoped || entryIds.has(entry.id)).map((entry) => scoped ? { ...entry, contexts: entry.contexts.filter((context) => sourceIds.has(sourceIdentity(context))) } : entry);
-    const backup: WordbookBackup = { version: 4, exportedAt: new Date().toISOString(), entries, archive: { sources, captures, occurrences } };
+    const backup: WordbookBackup = { version: 5, exportedAt: new Date().toISOString(), entries, archive: { sources, captures, occurrences } };
     validateBackup(backup); return backup;
   });
 }
@@ -530,7 +586,7 @@ export async function reviewDueCount(limit = 100): Promise<{ count: number; capp
 // reviewDue 返回query范围内到期学习卡，limit默认二十且最多一百，不向界面发送整库原句
 // 未复习词条视为到期，mastered默认不进入待复习，本地间隔规则不代表记忆概率
 export async function reviewDue(query: { limit?: number; videoId?: string; sourceId?: string; sourceKind?: SourceKind } = {}): Promise<ReviewCard[]> {
-  const limit = query.limit ?? 20; if (!Number.isInteger(limit) || limit < 1 || limit > 100 || (query.sourceKind !== undefined && !['video', 'web'].includes(query.sourceKind))) throw new Error('复习范围或数量无效');
+  const limit = query.limit ?? 20; if (!Number.isInteger(limit) || limit < 1 || limit > 100 || (query.sourceKind !== undefined && !['video', 'web', 'desktop'].includes(query.sourceKind))) throw new Error('复习范围或数量无效');
   const selectedSource = query.sourceId || query.videoId; const db = await canonicalDatabase();
   return transact(db, ['entries', 'videos', 'captures', 'occurrences'], 'readonly', async (tx) => {
     let times = selectedSource ? await videoEntryTimes(tx, selectedSource) : undefined;
@@ -546,15 +602,14 @@ export async function reviewDue(query: { limit?: number; videoId?: string; sourc
   });
 }
 
-// gradeReview 根据entryId与grade自评更新复习日期，连续记住按一三七十四三十天延长
-// forgot和uncertain次日重看，mastered只由用户手动设置，本地规则不代表记忆概率
+// gradeReview 在同一事务读取旧计划并保存新评分，掌握状态仍由用户手动设置
 export async function gradeReview(entryId: string, grade: ReviewGrade): Promise<ReviewState> {
-  if (typeof entryId !== 'string' || !['forgot', 'uncertain', 'remember'].includes(grade)) throw new Error('复习评分无效'); const db = await canonicalDatabase();
-  return transact(db, ['entries'], 'readwrite', async (tx) => {
+  if (typeof entryId !== 'string' || !isReviewGrade(grade)) throw new Error('复习评分无效'); const db = await canonicalDatabase();
+  return transact(db, ['entries', 'meta'], 'readwrite', async (tx) => {
     const entry = await requestValue(tx.objectStore('entries').get(entryId)) as WordbookEntry | undefined; if (!entry) throw new Error('词条已删除'); const previous = entry.review;
-    const repetitions = grade === 'remember' ? (previous?.repetitions ?? 0) + 1 : 0;
-    const intervalDays = grade === 'remember' ? [1, 3, 7, 14, 30][Math.min(repetitions - 1, 4)]! : 1;
-    const now = Date.now(); const review: ReviewState = { dueAt: now + intervalDays * 86400000, lastReviewedAt: now, intervalDays, repetitions, lapses: (previous?.lapses ?? 0) + (grade === 'forgot' ? 1 : 0), lastGrade: grade };
-    tx.objectStore('entries').put({ ...entry, status: entry.status === 'mastered' ? 'mastered' : 'learning', review, updatedAt: Math.max(now, entry.updatedAt + 1) }); return review;
+    const now = Date.now(); const review = scheduleReview(previous, grade, now);
+    tx.objectStore('entries').put({ ...entry, status: entry.status === 'mastered' ? 'mastered' : 'learning', review, updatedAt: Math.max(now, entry.updatedAt + 1) });
+    await recordStudyActivity(tx, 'review');
+    return review;
   });
 }

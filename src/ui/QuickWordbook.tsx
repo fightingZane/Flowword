@@ -12,6 +12,7 @@ export function quickWordbookQuery(search: string, offset: number) { return { se
 // quickSourceLabel 表示来源简短文案，source 为真实保存的上下文
 // 网页不显示虚构时间，旧视频上下文仍按视频时间显示
 export function quickSourceLabel(source: WordbookEntry['contexts'][number]): string {
+  if (source.source?.kind === 'desktop') return '桌面 · ' + (source.source.desktop?.process ?? '未知程序');
   const title = (source.title || (source.source?.kind === 'web' ? '来源网页' : '来源视频')).slice(0, 28);
   if (source.source?.kind === 'web') return `↗ ${title} · 回到原文`;
   const seconds = Math.max(0, Math.floor(source.time ?? 0)); return `▷ ${title} · ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
@@ -69,7 +70,7 @@ export function QuickWordbook({ onOpenFull }: { onOpenFull(): void }) {
     {error && <p className="fw-quick-book-message" role="alert">{error}</p>}
     {loading && !entries.length ? <p className="fw-quick-book-message" role="status">正在读取收藏…</p> : visible.length ? <ul className="fw-quick-book-list">{visible.map((entry) => <li key={entry.id}>
       <strong lang="en">{entry.text}</strong><p>{entry.translation || '暂无译文'}</p>
-      <div className="fw-quick-book-meta"><span>{entry.kind === 'word' ? '单词' : entry.kind === 'phrase' ? '表达' : '整句'}</span>{entry.contexts.at(-1) && <button type="button" className="fw-quick-book-source" title={entry.contexts.at(-1)!.title || entry.contexts.at(-1)!.url} onClick={() => void replay(entry.contexts.at(-1)!)}>{quickSourceLabel(entry.contexts.at(-1)!)}</button>}<time dateTime={new Date(entry.updatedAt).toISOString()}>{new Date(entry.updatedAt).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}</time></div>
+      <div className="fw-quick-book-meta"><span>{entry.kind === 'word' ? '单词' : entry.kind === 'phrase' ? '表达' : '整句'}</span>{entry.contexts.at(-1) && <button type="button" className="fw-quick-book-source" disabled={entry.contexts.at(-1)?.source?.kind === 'desktop'} title={entry.contexts.at(-1)!.title || entry.contexts.at(-1)!.url} onClick={() => void replay(entry.contexts.at(-1)!)}>{quickSourceLabel(entry.contexts.at(-1)!)}</button>}<time dateTime={new Date(entry.updatedAt).toISOString()}>{new Date(entry.updatedAt).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}</time></div>
     </li>)}</ul> : !error && <p className="fw-quick-book-message">{search.trim() ? '没有匹配的词句，试试其他关键词' : '还没有收藏，在翻译框中收藏词句后会显示在这里'}</p>}
     {total > 20 && <div className="fw-quick-book-pages"><button type="button" disabled={!offset || loading} onClick={() => setOffset(Math.max(0, offset - 20))}>上一页</button><span>{Math.floor(offset / 20) + 1} / {Math.ceil(total / 20)}</span><button type="button" disabled={offset + 20 >= total || loading} onClick={() => setOffset(offset + 20)}>下一页</button></div>}
     <footer className="fw-quick-book-footer"><span>按更新时间排序</span><button type="button" onClick={onOpenFull}>打开完整词本 ↗</button></footer>

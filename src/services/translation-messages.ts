@@ -1,5 +1,5 @@
 import { browser } from 'wxt/browser';
-import { effectiveProvider, learningRequest, prefetchLearning } from './learning-background';
+import { effectiveProvider, learningRequest, prefetchLearning, translateBlocksRequest } from './learning-background';
 interface Sender { tab?: { id?: number }; frameId?: number; documentId?: string; url?: string }
 interface Subscription { tabId?: number; controller: AbortController }
 const subscriptions = new Map<string, Subscription>();
@@ -36,7 +36,7 @@ async function settleBudget(budgetKey: string, preparedNew: boolean): Promise<vo
 // requestId只标识本sender订阅，CANCEL取消订阅而非误杀其他页面共享请求
 export async function handleTranslationMessage(message: Record<string, unknown>, sender: Sender): Promise<object | undefined> {
   const type = message.type;
-  if (!['FLOWWORD_TRANSLATE', 'FLOWWORD_CONTEXT', 'FLOWWORD_PREFETCH', 'FLOWWORD_CANCEL'].includes(String(type))) return undefined;
+  if (!['FLOWWORD_TRANSLATE', 'FLOWWORD_TRANSLATE_BLOCKS', 'FLOWWORD_CONTEXT', 'FLOWWORD_PREFETCH', 'FLOWWORD_CANCEL'].includes(String(type))) return undefined;
   const id = typeof message.requestId === 'string' && message.requestId.length <= 160 ? message.requestId : crypto.randomUUID();
   const key = ownerKey(sender) + ':' + id;
   if (type === 'FLOWWORD_CANCEL') {
@@ -48,9 +48,21 @@ export async function handleTranslationMessage(message: Record<string, unknown>,
   subscriptions.get(key)?.controller.abort();
   const controller = new AbortController(); subscriptions.set(key, { tabId: sender.tab?.id, controller });
   try {
+    if (type === 'FLOWWORD_TRANSLATE_BLOCKS') {
+      const raw = Array.isArray(message.units) ? message.units : [];
+      const units = raw
+        .filter((item): item is { id: string; text: string } => Boolean(item && typeof item === 'object' && typeof (item as { id?: unknown }).id === 'string' && typeof (item as { text?: unknown }).text === 'string'))
+        .map((item) => ({ id: item.id, text: item.text }));
+      const result = await translateBlocksRequest(units, controller.signal);
+      return { ok: true, ...result };
+    }
     if (type !== 'FLOWWORD_PREFETCH') {
       const context = Array.isArray(message.context) ? message.context.filter((value): value is string => typeof value === 'string' && value.length <= 2000).slice(0, 2) : [];
-      const result = await learningRequest(message.sentence as string, context, type === 'FLOWWORD_CONTEXT' ? 'context' : 'translate', 'foreground', controller.signal);
+      const preview = type === 'FLOWWORD_TRANSLATE' && message.stream === true && sender.tab?.id !== undefined ? (text: string) => {
+        const options = sender.documentId ? { documentId: sender.documentId } : { frameId: sender.frameId ?? 0 };
+        void browser.tabs.sendMessage(sender.tab!.id!, { type: 'FLOWWORD_TRANSLATION_PREVIEW', requestId: id, text }, options).catch(() => {});
+      } : undefined;
+      const result = await learningRequest(message.sentence as string, context, type === 'FLOWWORD_CONTEXT' ? 'context' : 'translate', 'foreground', controller.signal, false, preview);
       if (result.skipped) return { ok: false, error: '请求已跳过，请重试', skipped: true };
       return { ok: true, ...result };
     }

@@ -18,7 +18,7 @@ export const DEFAULT_SELECTION = { enabled: true, autoTranslate: false, fixedAut
 export function sanitizeSelection(value: unknown): import('../core/types').SelectionSettings {
   const input = value && typeof value === 'object' ? value as Partial<import('../core/types').SelectionSettings> : {};
   const appearance = sanitizeAppearance({ fontSize: input.fontSize, panelTheme: input.theme });
-  return { enabled: input.enabled !== false, autoTranslate: input.autoTranslate === true, fixedAutoTranslate: input.fixedAutoTranslate === true, hoverEnabled: input.hoverEnabled === true, hoverPanel: sanitizeHoverPanel(input.hoverPanel), fontSize: appearance.fontSize, theme: appearance.panelTheme };
+  return { enabled: input.enabled !== false, autoTranslate: input.autoTranslate === true, fixedAutoTranslate: input.fixedAutoTranslate === true, hoverEnabled: input.hoverEnabled === true, hoverModifier: input.hoverModifier === 'shift' ? 'shift' as const : undefined, hoverPanel: sanitizeHoverPanel(input.hoverPanel), fontSize: appearance.fontSize, theme: appearance.panelTheme };
 }
 export const DEFAULT_SETTINGS: Settings = { enabled: false, selection: DEFAULT_SELECTION, position: { x: 1, y: 0.62 }, offset: 0, appearance: DEFAULT_APPEARANCE, onlineTranslation: false };
 

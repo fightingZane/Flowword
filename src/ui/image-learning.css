@@ -14,7 +14,7 @@
 .fw-app .fw-image-toolbar button:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
 .fw-app .fw-image-toolbar button.fw-image-confirm { background: #60cdff; color: #000; }
 .fw-app .fw-image-toolbar button.fw-image-confirm:hover { background: #5bbde9; }
-.fw-image-result { position: fixed; width: min(490px, calc(100vw - 24px)); max-height: calc(100vh - 24px); pointer-events: auto; }
+.fw-image-result { position: fixed; width: min(380px, calc(100vw - 24px)); max-width: calc(100vw - 24px); max-height: calc(100vh - 24px); pointer-events: auto; }
 .fw-image-result .fw-selection-content { display: grid; align-content: start; gap: 10px; }
 .fw-image-text { display: grid; gap: 6px; color: var(--fw-ink2); font-size: var(--fw-small); }
 .fw-app .fw-image-text textarea { width: 100%; min-height: 110px; max-height: 280px; font-size: var(--fw-text); }

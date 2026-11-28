@@ -130,6 +130,28 @@ export function ExitMotion({ kind = 'flyout' }: { kind?: 'flyout' | 'dialog' }) 
   return <span ref={anchor} hidden />;
 }
 
+// reduceMotion 读取系统是否要求减少动态效果，无参数，动画工具据此退化为淡入
+export function reduceMotion(): boolean { return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches; }
+
+// flyFrom 让元素从起点矩形沿弧线飞到当前位置，from 为起点在视口中的矩形，用于框选图片飞入结果卡等共享元素过渡
+export function flyFrom(element: HTMLElement, from: { left: number; top: number; width: number; height: number }, options: { duration?: number; arc?: number } = {}) {
+  if (reduceMotion()) return element.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 167 });
+  const to = element.getBoundingClientRect(); if (!to.width || !to.height) return undefined;
+  const sx = from.width / to.width; const sy = from.height / to.height; const dx = from.left - to.left; const dy = from.top - to.top; const arc = options.arc ?? -18;
+  return element.animate([
+    { transformOrigin: '0 0', transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})` },
+    { transformOrigin: '0 0', transform: `translate(${dx * .42}px, ${dy * .42 + arc}px) scale(${(sx + 1) / 2}, ${(sy + 1) / 2})`, offset: .55 },
+    { transformOrigin: '0 0', transform: 'none' },
+  ], { duration: options.duration ?? 420, easing: 'cubic-bezier(.2, .8, .2, 1)' });
+}
+
+// revealDown 让卡片从顶部 visible 像素高度向下展开，element 为卡片，用于结果卡从图片下沿长出
+export function revealDown(element: HTMLElement, visible: number, options: { duration?: number; delay?: number; radius?: number } = {}) {
+  if (reduceMotion()) return element.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 167 });
+  const hidden = Math.max(0, element.offsetHeight - visible); const round = `round ${options.radius ?? 8}px`;
+  return element.animate([{ clipPath: `inset(0 0 ${hidden}px 0 ${round})` }, { clipPath: `inset(0 0 0 0 ${round})` }], { duration: options.duration ?? 380, delay: options.delay ?? 0, easing: 'cubic-bezier(.2, .8, .2, 1)', fill: 'backwards' });
+}
+
 // ProgressRing 是 WinUI 不确定进度环，size 为边长，弧长随旋转伸缩
 export function ProgressRing({ size = 20 }: { size?: number }) {
   return <svg className="fw-spinner" width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="6.6" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" pathLength="100" /></svg>;

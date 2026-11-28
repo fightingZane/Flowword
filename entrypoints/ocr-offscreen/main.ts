@@ -1,5 +1,6 @@
 import { browser } from 'wxt/browser';
 import { cropImagePixels, imageRect, imageViewport } from '../../src/core/image-capture';
+import { layoutOcrLines, layoutOcrText } from '../../src/core/ocr-layout';
 import { recognizeLocalImage } from '../../src/services/local-ocr';
 
 let busy = false;
@@ -23,7 +24,12 @@ async function localOcrMessage(message: unknown, sender: { id?: string; url?: st
     if (!drawing) throw new Error('浏览器无法创建本地识别画布');
     drawing.fillStyle = '#fff'; drawing.fillRect(0, 0, canvas.width, canvas.height);
     drawing.drawImage(bitmap, crop.source.left, crop.source.top, crop.source.width, crop.source.height, 0, 0, crop.width, crop.height);
-    const result = await recognizeLocalImage(canvas); return { ok: true, ...result };
+    const result = await recognizeLocalImage(canvas);
+    // 结果卡顶部的小预览：等比缩到 480×240 以内的 JPEG，只回给发起框选的本页，不保存
+    const scale = Math.min(1, 480 / canvas.width, 240 / canvas.height); const thumb = document.createElement('canvas'); thumb.width = Math.max(1, Math.round(canvas.width * scale)); thumb.height = Math.max(1, Math.round(canvas.height * scale));
+    thumb.getContext('2d')?.drawImage(canvas, 0, 0, thumb.width, thumb.height); const preview = thumb.toDataURL('image/jpeg', .85); thumb.width = 0; thumb.height = 0;
+    const layout = result.lines.length ? layoutOcrLines(result.lines) : layoutOcrText(result.text);
+    return { ok: true, confidence: result.confidence, text: layout.text, blocks: layout.blocks, units: layout.units, defaultMode: layout.defaultMode, preview };
   } catch (error) { return { ok: false, error: error instanceof Error ? error.message : '本地图片识别失败' }; }
   finally { bitmap?.close(); if (canvas) { canvas.width = 0; canvas.height = 0; } busy = false; }
 }

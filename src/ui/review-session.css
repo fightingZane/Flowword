@@ -21,11 +21,11 @@
 .fw-review-answer { width: 100%; margin-top: 8px; padding-top: 16px; border-top: 1px solid var(--fw-line); line-height: 1.6; overflow-wrap: anywhere; }
 .fw-review-answer strong { font: 600 1.25em/1.5 var(--fw-display); }
 .fw-review-answer p { margin-top: 4px; color: var(--fw-ink2); }
-.fw-review-grades { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.fw-review-grades { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .fw-app .fw-review-grades button { min-height: 44px; border-color: var(--fw-line2); border-top-color: var(--fw-edge-top); border-bottom-color: var(--fw-edge-bottom); background: var(--fw-well); }
 .fw-app .fw-review-grades button::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--fw-ok); }
-.fw-app .fw-review-grades button[data-grade="forgot"]::before { background: var(--fw-red); }
-.fw-app .fw-review-grades button[data-grade="uncertain"]::before { background: var(--fw-mark); }
+.fw-app .fw-review-grades button[data-grade="again"]::before { background: var(--fw-red); }
+.fw-app .fw-review-grades button[data-grade="hard"]::before { background: var(--fw-mark); }
 .fw-app .fw-review-grades button:hover:not(:disabled) { background: var(--fw-well-hover); }
 .fw-app .fw-review-grades kbd { min-width: 22px; padding: 0 6px 1px; background: transparent; color: var(--fw-ink2); }
 .fw-review-note { color: var(--fw-ink2); font-size: max(14px, .9em); line-height: 1.6; }

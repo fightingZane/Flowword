@@ -2,7 +2,8 @@ import { browser } from 'wxt/browser';
 import { effectiveProvider } from './learning-background';
 import { RequestScheduler } from './request-scheduler';
 import { cacheTranslation, cachedTranslation, CODEX_BRIDGE_ENDPOINT } from '../storage/provider';
-import { responsesRequest, responsesOutputText } from './responses-adapter';
+import { responsesRequest } from './responses-adapter';
+import { cloudTextPreview, readCloudText } from './cloud-stream';
 import { measureModelRequest } from './request-metrics';
 
 const scheduler = new RequestScheduler(2, 8);
@@ -21,7 +22,7 @@ export function cancelAnalyses(tabId?: number): void { for (const [key, controll
 
 // handleAnalysisMessage 处理固定句子解析任务，sender由后台校验扩展身份，不接受网页指定提示词或服务
 // 每个请求绑定文档和requestId，缓存只在相同服务模型协议下复用，取消不跨标签页
-export async function handleAnalysisMessage(message: Record<string, unknown>, sender: { tab?: { id?: number }; documentId?: string; url?: string }): Promise<object | undefined> {
+export async function handleAnalysisMessage(message: Record<string, unknown>, sender: { tab?: { id?: number }; frameId?: number; documentId?: string; url?: string }): Promise<object | undefined> {
   if (!['FLOWWORD_ANALYZE', 'FLOWWORD_ANALYZE_CANCEL'].includes(String(message.type))) return;
   const id = typeof message.requestId === 'string' && /^[a-zA-Z0-9-]{1,100}$/.test(message.requestId) ? message.requestId : 'analysis';
   const key = `${sender.tab?.id ?? 'extension'}:${sender.documentId ?? sender.url}:${id}`;
@@ -48,11 +49,16 @@ export async function handleAnalysisMessage(message: Record<string, unknown>, se
       if (!await browser.permissions.contains({ origins: [endpoint.origin + '/*'] })) throw new Error('模型授权已撤销');
       return measureModelRequest(cli ? 'codex-cli' : config.protocol === 'responses' ? 'cloud-responses' : 'cloud-chat', 'analysis', async (fetcher) => {
         const body = cli ? { task: 'analysis', sentence: text, context: [], ...(config.model ? { model: config.model } : {}) } : config.protocol === 'responses' ? responsesRequest(config.model, ANALYSIS_INSTRUCTION, JSON.stringify({ text })) : { model: config.model, temperature: .1, ...(endpoint.hostname === 'api.deepseek.com' ? { thinking: { type: 'disabled' }, max_tokens: 1600 } : {}), messages: [{ role: 'system', content: ANALYSIS_INSTRUCTION }, { role: 'user', content: JSON.stringify({ text }) }] };
-        const response = await fetcher(cli ? CODEX_BRIDGE_ENDPOINT + '/translate' : endpoint.href, { method: 'POST', headers: { Authorization: `Bearer ${config.apiKey}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body), credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(cli ? 90000 : 20000)]) });
+        const tabId = sender.tab?.id;
+        const streaming = !cli && message.stream === true && tabId !== undefined;
+        const response = await fetcher(cli ? CODEX_BRIDGE_ENDPOINT + '/translate' : endpoint.href, { method: 'POST', headers: { Authorization: `Bearer ${config.apiKey}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, ...(streaming ? { stream: true } : {}) }), credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(cli ? 90000 : 20000)]) });
         if (!response.ok) throw new Error(`句子解析失败（HTTP ${response.status}）`);
-        const payload = await response.json();
-        if (cli) return parseAnalysis(payload);
-        const content = config.protocol === 'responses' ? responsesOutputText(payload) : payload?.choices?.[0]?.message?.content;
+        if (cli) return parseAnalysis(await response.json());
+        const content = await readCloudText(response, config.protocol ?? 'chat-completions', streaming ? (chunk) => {
+          const preview = cloudTextPreview(chunk, 'analysis');
+          if (!controller.signal.aborted && preview) void browser.tabs.sendMessage(tabId, { type: 'FLOWWORD_ANALYSIS_PREVIEW', requestId: id, text: preview },
+            sender.documentId ? { documentId: sender.documentId } : { frameId: sender.frameId ?? 0 }).catch(() => {});
+        } : undefined);
         if (typeof content !== 'string' || content.length > 20000) throw new Error('句子解析格式无效');
         return parseAnalysis(JSON.parse(content.replace(/^\s*```(?:json)?\s*/i, '').replace(/\s*```\s*$/, '')));
       }, fetch, controller.signal);

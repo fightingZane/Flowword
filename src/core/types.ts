@@ -27,6 +27,7 @@ export interface SentenceContext extends SubtitleSnapshot {
   learning?: {
     status: 'disabled' | 'loading' | 'ready' | 'error';
     translation?: string;
+    translationPreview?: string;
     segmented?: boolean;
     cached?: boolean;
     elapsedMs?: number;
@@ -60,7 +61,7 @@ export interface Point { x: number; y: number }
 export interface Viewport { width: number; height: number }
 
 export interface HoverPanelConfig { placement: 'top-right' | 'top-left' | 'bottom-right' | 'bottom-left' | 'center' | 'follow' | 'custom'; width: number; height: number; x: number; y: number }
-export interface SelectionSettings { enabled: boolean; autoTranslate: boolean; fixedAutoTranslate: boolean; hoverEnabled: boolean; hoverPanel?: HoverPanelConfig; fontSize: number; theme: Theme }
+export interface SelectionSettings { enabled: boolean; autoTranslate: boolean; fixedAutoTranslate: boolean; hoverEnabled: boolean; hoverModifier?: 'shift'; hoverPanel?: HoverPanelConfig; fontSize: number; theme: Theme }
 export interface Settings {
   selection?: SelectionSettings;
   enabled: boolean;
@@ -98,12 +99,13 @@ export interface WordbookEntry {
   contexts: LearningContext[];
 }
 
-export type SourceKind = 'video' | 'web';
+export type SourceKind = 'video' | 'web' | 'desktop';
 export interface SourceQuote { exact: string; prefix?: string; suffix?: string }
+export interface DesktopSource { process: string; method: 'subtitle' | 'selection' | 'capture' | 'live-captions'; videoUrl?: string; videoKey?: string }
 export interface LearningContext {
   sentence: string;
-  url: string;
-  source?: { kind: SourceKind; quote?: SourceQuote };   // 旧资料缺失时只按视频处理，网页必须明确标记
+  url?: string;
+  source?: { kind: SourceKind; quote?: SourceQuote; desktop?: DesktopSource };   // 旧资料缺失时按视频处理
   time?: number;   // 网页没有视频时间，禁止用零秒占位
   title?: string;
   videoKey?: string;
@@ -113,7 +115,7 @@ export interface LearningContext {
 }
 
 export type LearningStatus = 'new' | 'learning' | 'mastered';
-export type ReviewGrade = 'forgot' | 'uncertain' | 'remember';
+export type ReviewGrade = 'forgot' | 'uncertain' | 'remember' | 'again' | 'hard' | 'good' | 'easy';
 export interface ReviewState {
   dueAt: number;
   lastReviewedAt?: number;
@@ -121,6 +123,7 @@ export interface ReviewState {
   repetitions: number;
   lapses: number;
   lastGrade?: ReviewGrade;
+  fsrs?: { stability: number; difficulty: number; state: 0 | 1 | 2 | 3; learningSteps: number; scheduledDays: number };
 }
 export interface EntryQuery {
   search?: string;

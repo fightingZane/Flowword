@@ -15,14 +15,15 @@ import { HoverLookup } from './HoverLookup';
 import { WordLookup } from './WordLookup';
 import { PastedTranslation } from './PastedTranslation';
 import { SentenceAnalysis } from './SentenceAnalysis';
-import { useVocabularyKnowledge, VocabularyFeedback } from './VocabularyFeedback';
+import { useVocabularyKnowledge } from './VocabularyFeedback';
+import { ExpressionCard } from './ExpressionCard';
+import { MarkedSentence } from './MarkedSentence';
 import { knowledgeKey, personalizeCandidates } from '../core/word-knowledge';
-import { SpeechButton } from './SpeechButton';
 import { FlowMark, Icon } from './Icons';
 import { ExitMotion, pickerOpen, useListMotion } from './motion';
 interface Result { translation?: string; expressions: ContextExpression[]; translating: boolean; explaining: boolean; error?: string; contextError?: string; cached?: boolean }
 // SelectionApp 为已授权页面提供选区工具条，enabled控制采样，fontSize仅影响本浮层，不读取输入框或整页正文
-export function SelectionApp({ enabled, selectionEnabled = true, hoverEnabled = false, hoverPanel, autoTranslate = false, fixedAutoTranslate = false, pageUrl, fontSize = 16, theme = 'auto', requestedPanel }: { enabled: boolean; selectionEnabled?: boolean; hoverEnabled?: boolean; hoverPanel?: HoverPanelConfig; autoTranslate?: boolean; fixedAutoTranslate?: boolean; pageUrl: string; fontSize?: number; theme?: Theme; requestedPanel?: { view: 'provider' | 'book' | 'scope'; revision: number } }) {
+export function SelectionApp({ enabled, selectionEnabled = true, hoverEnabled = false, hoverModifier, hoverPanel, autoTranslate = false, fixedAutoTranslate = false, pageUrl, fontSize = 16, theme = 'auto', requestedPanel }: { enabled: boolean; selectionEnabled?: boolean; hoverEnabled?: boolean; hoverModifier?: 'shift'; hoverPanel?: HoverPanelConfig; autoTranslate?: boolean; fixedAutoTranslate?: boolean; pageUrl: string; fontSize?: number; theme?: Theme; requestedPanel?: { view: 'provider' | 'book' | 'scope'; revision: number } }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [lookupQuery, setLookupQuery] = useState('');
   const autoFlags = useRef({ autoTranslate, fixedAutoTranslate }); autoFlags.current = { autoTranslate, fixedAutoTranslate };
@@ -39,6 +40,7 @@ export function SelectionApp({ enabled, selectionEnabled = true, hoverEnabled = 
   const [picked, setPicked] = useState<PageSelection | null>(null);
   const knowledge = useVocabularyKnowledge(enabled && !!picked, picked?.text ?? '');
   const [expanded, setExpanded] = useState(false); const [pinned, setPinned] = useState(false);
+  const [activeExpression, setActiveExpression] = useState<string>();
 
   const [result, setResult] = useState<Result>({ expressions: [], translating: false, explaining: false });
   const [draft, setDraft] = useState<WordbookEntry | null>(null); const [notice, setNotice] = useState('');
@@ -73,7 +75,7 @@ export function SelectionApp({ enabled, selectionEnabled = true, hoverEnabled = 
       const signature = current.text + ':' + Math.round(current.rect.left) + ':' + Math.round(current.rect.top);
       if (signature === dismissed.current || pickedRef.current?.text === current.text && pickedRef.current.range.startContainer === current.range.startContainer && pickedRef.current.range.startOffset === current.range.startOffset && pickedRef.current.range.endOffset === current.range.endOffset) return;
       const followFixed = pinRef.current || layoutRef.current.fixed;
-      selectionVersion.current++; operation.current?.abort(); pickedRef.current = current; setPicked(current); if (layoutRef.current.fixed) { pinRef.current = true; setPinned(true); } setMenuOpen(false); setDragPosition(null); setAuxiliary(null); setExpanded(followFixed); setDraft(null); setNotice(''); setSaved([]); setResult({ expressions: [], translating: false, explaining: false });
+      selectionVersion.current++; operation.current?.abort(); pickedRef.current = current; setPicked(current); if (layoutRef.current.fixed) { pinRef.current = true; setPinned(true); } setMenuOpen(false); setDragPosition(null); setAuxiliary(null); setExpanded(followFixed); setDraft(null); setNotice(''); setSaved([]); setActiveExpression(undefined); setResult({ expressions: [], translating: false, explaining: false });
       const trustedGesture = gestureAt > 0 && Date.now() - gestureAt < 800; gestureAt = 0;
       if (shouldAutoTranslateSelection(followFixed, autoFlags.current.autoTranslate, autoFlags.current.fixedAutoTranslate, trustedGesture)) void translate();
     };
@@ -127,9 +129,15 @@ export function SelectionApp({ enabled, selectionEnabled = true, hoverEnabled = 
   // copy 复制用户点击的text，无网络，剪贴板失败时保留浮层便于手动选择
   async function copy(text: string) { const version = selectionVersion.current; try { await navigator.clipboard.writeText(text); if (version === selectionVersion.current) setNotice('已复制'); } catch { if (version === selectionVersion.current) setNotice('复制失败，请手动选择文本'); } }
   const cards = useRef<HTMLDivElement>(null);
+  // pickExpression 从原句标注跳到下方对应表达卡，text 为表达原文，只滚动卡片不请求模型
+  function pickExpression(text: string) {
+    setActiveExpression(text);
+    const row = [...cards.current?.querySelectorAll<HTMLElement>('.fw-candidate') ?? []].find((item) => item.dataset.text === text);
+    row?.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }
   const rankedExpressions = personalizeCandidates(result.expressions, knowledge.snapshot);
   useListMotion(cards, rankedExpressions.map((item) => item.text));
-  const hover = <HoverLookup panel={hoverPanel} enabled={enabled && hoverEnabled} blocked={!!picked || !!auxiliary} theme={theme} fontSize={fontSize} pageUrl={pageUrl} />;
+  const hover = <HoverLookup modifier={hoverModifier} panel={hoverPanel} enabled={enabled && hoverEnabled} blocked={!!picked || !!auxiliary} theme={theme} fontSize={fontSize} pageUrl={pageUrl} />;
   if (!enabled || !picked && !auxiliary) return hover;
   const full = expanded || !!auxiliary;
   const anchor = picked?.rect ?? { left: viewport.width - 440, top: 30, right: viewport.width - 30, bottom: 30, width: 410, height: 0 };
@@ -151,7 +159,7 @@ export function SelectionApp({ enabled, selectionEnabled = true, hoverEnabled = 
     return feedback === 'known' || knowledge.snapshot.masteredKeys.includes(key) ? 'known' : saved.includes(text) ? 'saved' : 'new';
   }
   const open = (view: 'provider' | 'book' | 'scope' | 'paste') => { setAuxiliary(view); setMenuOpen(false); };
-  return <>{hover}<section ref={panelRef} className="fw-app fw-selection" data-theme={theme} data-expanded={full} data-auxiliary={auxiliary ?? undefined} style={{ position: 'fixed', ...position, ...(full && (layout.height || auxiliary) ? { height: Math.min(layout.height ?? 620, viewport.height - 24) } : {}), fontSize: Math.max(16, fontSize), '--fw-font': `${Math.max(16, fontSize)}px` } as React.CSSProperties} onKeyDown={(event) => { if (event.key === 'Escape' && !pickerOpen(event.nativeEvent.composedPath()[0] ?? null)) { event.stopPropagation(); close(); } else if (event.key === 'Escape') event.stopPropagation(); }} onMouseDown={(event) => { if (!(event.target as Element).closest('input,textarea,select')) event.preventDefault(); }} aria-label={auxiliary === 'provider' ? 'FlowWord 模型设置' : auxiliary === 'book' ? 'FlowWord 快捷单词本' : 'FlowWord 网页划词'} role={full ? 'dialog' : 'toolbar'}>
+  return <>{hover}<section ref={panelRef} className="fw-app fw-selection" data-theme={theme} data-expanded={full} data-auxiliary={auxiliary ?? undefined} style={{ position: 'fixed', ...position, ...(full ? {} : { width: 'max-content' }), ...(full && (layout.height || auxiliary) ? { height: Math.min(layout.height ?? 620, viewport.height - 24) } : {}), fontSize: Math.max(16, fontSize), '--fw-font': `${Math.max(16, fontSize)}px` } as React.CSSProperties} onKeyDown={(event) => { if (event.key === 'Escape' && !pickerOpen(event.nativeEvent.composedPath()[0] ?? null)) { event.stopPropagation(); close(); } else if (event.key === 'Escape') event.stopPropagation(); }} onMouseDown={(event) => { if (!(event.target as Element).closest('input,textarea,select')) event.preventDefault(); }} aria-label={auxiliary === 'provider' ? 'FloWord 模型设置' : auxiliary === 'book' ? 'FloWord 快捷单词本' : 'FloWord 网页划词'} role={full ? 'dialog' : 'toolbar'}>
     <header data-draggable={true} onPointerDown={(event) => { if ((event.target as Element).closest('button,input,select,textarea')) return; const box = panelRef.current!.getBoundingClientRect(); drag.current = { x: event.clientX, y: event.clientY, left: box.left, top: box.top }; event.currentTarget.setPointerCapture(event.pointerId); event.preventDefault(); }} onPointerMove={(event) => { if (!drag.current) return; if (Math.abs(event.clientX - drag.current.x) + Math.abs(event.clientY - drag.current.y) < 4 && !drag.current.moved) return; drag.current.moved = true; pinRef.current = true; setPinned(true); setDragPosition({ left: drag.current.left + event.clientX - drag.current.x, top: drag.current.top + event.clientY - drag.current.y }); }} onPointerUp={(event) => { if (drag.current?.moved) { const box = panelRef.current!.getBoundingClientRect(); persistGeometry({ ...layoutRef.current, left: box.left, top: box.top, fixed: true }); } drag.current = null; if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); }} onLostPointerCapture={() => { drag.current = null; }}>
       <span className="fw-selection-brand"><FlowMark size={18} /></span>{full && <strong>{title}</strong>}
       <div className="fw-selection-actions">
@@ -175,16 +183,13 @@ export function SelectionApp({ enabled, selectionEnabled = true, hoverEnabled = 
     </div>}
     {!full && notice && <p className="fw-selection-toast" role="status">{notice}</p>}
     {auxiliary ? <div className="fw-selection-content">{auxiliary === 'scope' ? <EmbeddedSettings view="scope" /> : auxiliary === 'provider' ? <EmbeddedSettings /> : auxiliary === 'lookup' ? <WordLookup initialText={lookupQuery} autoSearch compact onClose={() => setAuxiliary(null)} /> : auxiliary === 'paste' ? <PastedTranslation onClose={() => setAuxiliary(null)} /> : <QuickWordbook onOpenFull={() => void browser.runtime.sendMessage({ type: 'FLOWWORD_BOOK_OPEN' })} />}</div> : expanded && picked && <><div ref={cards} className="fw-selection-content">{draft ? <SaveEntryForm key={draft.text} draft={draft} onSave={save} onCancel={() => setDraft(null)} /> : <>
-      <p className="fw-selection-original" lang="en">{picked.text.split(/([A-Za-z]+(?:[-'’][A-Za-z]+)*)/g).map((part, index) => /[A-Za-z]/.test(part) && hasSourceSpan(picked.text, part) ? <button key={index} className="fw-inline-word" aria-label={`查义 ${part}`} title={`查义 ${part}`} onClick={(event) => { if (event.nativeEvent.isTrusted) { setLookupQuery(part); setAuxiliary('lookup'); } }}>{part}</button> : part)}</p>
+      <MarkedSentence className="fw-selection-original" text={picked.text} gloss marks={rankedExpressions.map((item) => ({ text: item.text, meaning: item.meaning, state: expressionState(item.text) }))} active={activeExpression} onPick={pickExpression} onWord={(word) => { if (hasSourceSpan(picked.text, word)) { setLookupQuery(word); setAuxiliary('lookup'); } }} />
+      {result.translating && !result.translation && <div className="fw-skeleton" aria-hidden="true"><i /><i /></div>}
       {(notice || result.translating) && <div className="fw-selection-status" role="status">{notice || '正在翻译选区…'}</div>}
       {result.translation && <p className="fw-selection-translation">{result.translation}</p>}
       {result.error && <div role="alert">{result.error}<span><button onClick={(event) => { if (event.isTrusted) void translate('translate'); }}>重试翻译</button><button onClick={() => setAuxiliary('provider')}>模型设置</button></span></div>}
       {result.explaining && <p className="fw-selection-muted">正在补充语境表达…</p>}
-      {rankedExpressions.map((item) => <article key={item.text} data-key={item.text} className="fw-candidate" data-state={expressionState(item.text)}>
-        <div className="fw-candidate-title"><strong lang="en">{item.text}</strong><span className="fw-kind">{item.partOfSpeech}</span><button data-saved={saved.includes(item.text)} onClick={() => collect(item.text, item.meaning, item.partOfSpeech, item.kind)}>{saved.includes(item.text) ? '已加入' : '加入'}</button><SpeechButton text={item.text} /></div>
-        <p>{item.meaning}</p>
-        <div className="fw-candidate-tools"><details className="fw-expression-details"><summary>用法说明</summary><p>{item.reason}</p></details><VocabularyFeedback text={item.text} snapshot={knowledge.snapshot} onChange={knowledge.refresh} /></div>
-      </article>)}
+      {rankedExpressions.map((item) => <ExpressionCard key={item.text} text={item.text} kind={item.partOfSpeech} meaning={item.meaning} reason={item.reason} active={activeExpression === item.text} state={expressionState(item.text)} saved={saved.includes(item.text)} snapshot={knowledge.snapshot} onRefresh={knowledge.refresh} onAdd={() => collect(item.text, item.meaning, item.partOfSpeech, item.kind)} />)}
       {result.contextError && <p role="alert">{result.contextError}<button onClick={(event) => { if (event.isTrusted) void translate('context'); }}>重试表达</button></p>}
       <SentenceAnalysis text={picked.text} />
       <details className="fw-selection-notes"><summary>发送范围</summary><p>{autoOn ? '当前模式自动翻译已开启，真实键鼠选中后发送选区及短语境' : '仅在点击翻译后发送选区及最多一条短语境'}，收藏保存在本机。{result.cached ? '本次译文已从缓存读取。' : ''}</p></details>

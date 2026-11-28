@@ -1,6 +1,6 @@
 import { browser } from 'wxt/browser';
 
-interface DictionaryEntry { translation: string; phonetic: string }
+interface DictionaryEntry { translation: string; phonetic: string; exams?: string[] }
 const nativeFetch = globalThis.fetch.bind(globalThis);
 const shards = new Map<string, Promise<Record<string, DictionaryEntry>>>();
 // offlineMeaning 只在本扩展本地词典查text，按首两字母读分片，最多缓存六片，不调用模型或上传文本
@@ -18,6 +18,6 @@ export async function offlineMeaning(text: unknown): Promise<DictionaryEntry | u
       shards.set(prefix, pending);
     }
     const result = (await pending)[word];
-    return result && typeof result.translation === 'string' && /[\u3400-\u9fff]/.test(result.translation) ? { translation: result.translation, phonetic: typeof result.phonetic === 'string' ? result.phonetic : '' } : undefined;
+    return result && typeof result.translation === 'string' && /[\u3400-\u9fff]/.test(result.translation) ? { translation: result.translation, phonetic: typeof result.phonetic === 'string' ? result.phonetic : '', ...(Array.isArray(result.exams) ? { exams: result.exams } : {}) } : undefined;
   } catch { shards.delete(prefix); return; }
 }

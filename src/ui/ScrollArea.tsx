@@ -1,9 +1,10 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 
-// ScrollArea 提供主题一致的滚动区域，children是原有全部内容，busy标记加载状态
+// ScrollArea 提供主题一致的滚动区域，children是原有全部内容，busy标记加载状态，resetKey变化时回到顶部
 // 隐藏原生轨道但保留滚轮触摸和键盘操作，自绘滑块按实际内容高度计算，不改变面板尺寸
-export function ScrollArea({ children, busy }: { children: ReactNode; busy: boolean }) {
+export function ScrollArea({ children, busy, resetKey }: { children: ReactNode; busy: boolean; resetKey?: string }) {
   const body = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (body.current) body.current.scrollTop = 0; }, [resetKey]);   // 切换配置、词本等页面时从顶部开始，不沿用上一页滚动位置
   const rail = useRef<HTMLDivElement>(null);
   const gesture = useRef<{ id: number; y: number; top: number } | null>(null);
   const id = useId();

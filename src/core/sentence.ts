@@ -82,3 +82,52 @@ export function assembleSentence(snapshot: SubtitleSnapshot): SentenceContext {
   const { text, limited } = sentenceParts(snapshot);
   return { ...snapshot, text, isPartial: limited || !hasSentenceEnd(text) };
 }
+
+const ABBREVIATIONS = new Set([
+  'mr', 'mrs', 'ms', 'dr', 'prof', 'sr', 'jr', 'st', 'vs', 'etc', 'fig', 'no', 'vol', 'eq',
+  'inc', 'ltd', 'co', 'corp', 'jan', 'feb', 'mar', 'apr', 'jun', 'jul', 'aug', 'sep', 'sept',
+  'oct', 'nov', 'dec', 'al', 'approx', 'dept', 'est', 'min', 'max', 'ref', 'rev', 'sec', 'ch', 'pp', 'ed',
+]);
+
+// splitSentences 把长段落按真实句子切分，避开常见缩写（e.g. / Dr.）、文件名（MainWindow.cpp）、版本号（0.10.2）和编号前缀
+// 只在句末标点后紧跟空白时切分，保留原文字符不改写
+export function splitSentences(text: string): string[] {
+  const clean = normalizeText(text);
+  if (!clean) return [];
+  const sentences: string[] = [];
+  let start = 0;
+  for (let i = 0; i < clean.length; i++) {
+    const ch = clean[i]!;
+    if (ch !== '.' && ch !== '!' && ch !== '?') continue;
+    let end = i + 1;
+    // 跳过连续句点（省略号）或感叹/问号组合
+    while (end < clean.length && (clean[end] === '.' || clean[end] === '!' || clean[end] === '?')) end++;
+    const ellipsis = ch === '.' && end - i >= 2;
+    // 跳过紧随的闭合引号/括号
+    while (end < clean.length && /["'”’)\]]/.test(clean[end]!)) end++;
+    // 句末必须到达字符串尾或后接空白；文件名（MainWindow.cpp）和版本号（v1.2.3）后紧跟字母或数字，不会切开
+    if (end < clean.length && !/\s/.test(clean[end]!)) { i = end - 1; continue; }
+    const nextStart = end < clean.length ? end + 1 : end;
+    const nextChar = clean[nextStart] ?? '';
+    if (ellipsis && nextChar && /^[a-z]/.test(nextChar)) { i = end - 1; continue; }
+    if (ch === '.' && !ellipsis) {
+      const prefix = clean.slice(start, i);
+      // 跳过行首列表编号，例如 "1. Fix"
+      if (/^\d{1,3}$/.test(prefix.trim())) { i = end - 1; continue; }
+      const token = prefix.match(/([A-Za-z](?:\.[A-Za-z])*|[A-Za-z]+)$/)?.[1]?.toLowerCase() ?? '';
+      // 跳过 e.g. / i.e. / U.S. / a.m. / 常见缩写 / 姓名首字母缩略
+      if (token && (ABBREVIATIONS.has(token) || token.includes('.') || (token.length === 1 && nextChar && /^[A-Z]/.test(nextChar)))) {
+        i = end - 1;
+        continue;
+      }
+    }
+    const piece = clean.slice(start, end).trim();
+    if (piece) sentences.push(piece);
+    start = end;
+    while (start < clean.length && /\s/.test(clean[start]!)) start++;
+    i = start - 1;
+  }
+  const rest = clean.slice(start).trim();
+  if (rest) sentences.push(rest);
+  return sentences;
+}

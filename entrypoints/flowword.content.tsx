@@ -10,7 +10,7 @@ import { ReplayController } from '../src/core/replay-controller';
 import { IntensiveListeningController } from '../src/core/intensive-listening';
 import { ReconcileScheduler } from '../src/core/reconcile-scheduler';
 import { normalizeReplaySource, sourceMatches } from '../src/core/source-replay';
-import { assembleSentence, normalizeText } from '../src/core/sentence';
+import { assembleSentence, normalizeText, sentenceRange } from '../src/core/sentence';
 import { analyzeVocabulary } from '../src/core/vocabulary';
 import { getCuratedMeaning } from '../src/core/curated-meanings';
 import { enrichLearning, requestLearningMessage } from '../src/services/learning';
@@ -18,6 +18,7 @@ import type { PageStatus, SubtitlePort, SubtitleSnapshot } from '../src/core/typ
 import { readSettings, DEFAULT_SELECTION, STORAGE, writeAppearance, writeSetting } from '../src/storage/settings';
 import { readScope, scopeAllows } from '../src/storage/site-scope';
 import { FloatingApp } from '../src/ui/FloatingApp';
+import { createPageReader } from '../src/ui/page-reader';
 import { SelectionApp } from '../src/ui/SelectionApp';
 import '../src/ui/floating.css';
 import '../src/ui/selection.css';
@@ -41,6 +42,7 @@ export default defineContentScript({
     // 保留 YouTube 标准 watch 限制，其他站使用唯一主视频身份
     const pageKey = () => videos instanceof GenericVideoController ? videos.key() : videoKey();
     const replay = new ReplayController();
+    const reader = createPageReader();
     const intensive = new IntensiveListeningController(replay);
     let following = false;
     let followOwnPlay: HTMLVideoElement | null = null;
@@ -94,6 +96,9 @@ export default defineContentScript({
     let sourceReadyKey = '';
     let sourceReplayPending = 0;
     let boundVideo: HTMLVideoElement | null = null;
+    let sentenceMode = false;
+    let sentenceEnd = 0;
+    let sentenceAction = false;
     const mediaEvents = ['play', 'seeking', 'emptied', 'loadstart', 'ended'];
 
     // refreshProvider 意为刷新公开翻译配置，无参数，初始化和设置变更后调用
@@ -143,6 +148,65 @@ export default defineContentScript({
         video.addEventListener('seeked', finished, { once: true }); video.currentTime = time;
       });
     }
+
+    // jumpSubtitle 定位当前已加载的字幕，不从没有权限的网站读取轨道
+    async function jumpSubtitle(start: number) {
+      const context = controller.getSnapshot().context;
+      const video = videos.current();
+      const selected = context?.segments.find(item => item.start === start && item.source === context.selected.source);
+      if (!context || !video || !selected || pageKey() !== context.videoKey || sentenceAction) return;
+      if (sentenceMode) { await playSentence(start); return; }
+      sentenceAction = true;
+      const media = video.currentSrc;
+      try {
+        await seekSourceVideo(video, Math.max(0, start - context.offset));
+        if (videos.current() !== video || video.currentSrc !== media || pageKey() !== context.videoKey) return;
+        await controller.capture(context.offset);
+        controller.adoptReplayPause();
+      } finally { sentenceAction = false; }
+    }
+
+    // playSentence 按原生字幕轨道播放一句，复用媒体身份校验与句末暂停
+    async function playSentence(start?: number) {
+      const context = controller.getSnapshot().context;
+      const video = videos.current();
+      if (!context || !video || context.selected.source === 'youtube-dom' || sentenceAction || pageKey() !== context.videoKey) return;
+      const selected = start === undefined ? context.selected : context.segments.find(item => item.start === start && item.source === context.selected.source);
+      if (!selected) return;
+      const snapshot = { ...context, selected, targetTime: selected.start };
+      const range = latestObservedRange(snapshot, []);
+      const media = video.currentSrc;
+      const stillCurrent = () => videos.current() === video && video.currentSrc === media && pageKey() === context.videoKey;
+      sentenceAction = true;
+      try {
+        intensive.stop(); following = false;
+        await controller.follow(snapshot, true);
+        if (!sentenceMode || !stillCurrent()) return;
+        sentenceEnd = range.end;
+        const timing = { start: Math.max(0, range.start - context.offset), end: Math.max(0, range.end - context.offset) };
+        await replay.repeat(video, timing, stillCurrent, () => controller.adoptReplayPause(), undefined, controller.releaseReplayControl.bind(controller));
+      } finally { sentenceAction = false; }
+    }
+
+    async function toggleSentenceMode() {
+      if (sentenceMode) { sentenceMode = false; replay.cancel(); render(); return; }
+      sentenceMode = true;
+      videos.current()?.focus({ preventScroll: true });
+      try { await playSentence(); }
+      catch (error) { sentenceMode = false; throw error; }
+      finally { render(); }
+    }
+
+    ctx.addEventListener(window, 'keydown', (event) => {
+      const key = event as KeyboardEvent;
+      if (!sentenceMode || sentenceAction || replay.active || !key.isTrusted || key.key !== ' ' || key.repeat || key.altKey || key.metaKey || key.ctrlKey || key.shiftKey) return;
+      if (key.composedPath().some(node => node instanceof Element && node.matches('input,textarea,select,button,a,[contenteditable]'))) return;
+      const context = controller.getSnapshot().context;
+      const next = context?.segments.find(item => item.source === context.selected.source && item.start >= sentenceEnd - 0.02 && item.start > context.selected.start + 0.05);
+      if (!next) { sentenceMode = false; controller.notify('已到字幕列表末尾'); render(); return; }
+      key.preventDefault(); key.stopPropagation();
+      void playSentence(next.start).catch(error => controller.notify(error instanceof Error ? error.message : '无法播放下一句'));
+    }, { capture: true });
 
     // replaySource 重听value收藏来源，只在页面身份和实时字幕匹配时控制播放，不信任收藏的结束时间
     async function replaySource(value: unknown): Promise<void> {
@@ -236,10 +300,18 @@ export default defineContentScript({
 
     // unsubscribe 保存阶段监听的清理函数，监听回调无参数并读取控制器当前状态
     // IDLE 停止跟随和重听，重新捕获先退出旧播放辅助会话，失效时解除订阅
+    let lastBroadcastPhase = 'IDLE';
     const unsubscribe = controller.subscribe(() => {
-      const phase = controller.getSnapshot().phase;
-      if (phase === 'IDLE') { following = false; lastFollow = ''; intensive.stop(); replay.cancel(); }
+      const snapshot = controller.getSnapshot();
+      const phase = snapshot.phase;
+      if (phase === 'IDLE') { following = false; lastFollow = ''; intensive.stop(); replay.cancel(); if (sentenceMode) { sentenceMode = false; render(); } }
       if (phase === 'CAPTURING' || phase === 'RESUME') { following = false; intensive.stop(); replay.cancel(); }
+      const pausedState = phase !== 'IDLE' && phase !== 'RESUME' && (snapshot.canResume || phase === 'READY');
+      const key = phase + ':' + pausedState;
+      if (key !== lastBroadcastPhase) {
+        lastBroadcastPhase = key;
+        void browser.runtime.sendMessage({ type: 'FLOWWORD_DESKTOP_PHASE', phase, paused: pausedState, title: document.title, url: location.href }).catch(() => {});
+      }
     });
 
     // render 意为刷新悬浮界面，无参数，挂载和外观配置变更时调用
@@ -251,12 +323,13 @@ export default defineContentScript({
         onOffset={(offset) => writeSetting('offset', offset)}
         onAppearance={writeAppearance}
         onOnlineTranslation={(value) => writeSetting('onlineTranslation', value)}
-        onRepeat={repeatSentence} onFollow={startFollow} onIntensive={intensiveAction} isIntensiveActive={() => intensive.active} />);
+        onRepeat={repeatSentence} onFollow={startFollow} onIntensive={intensiveAction} isIntensiveActive={() => intensive.active}
+        onSubtitleJump={jumpSubtitle} onSentenceMode={toggleSentenceMode} sentenceMode={sentenceMode} />);
       renderSelection();
     }
 
     // renderSelection 刷新普通网页选区组件，无参数，不依赖视频存在，不传递模型密钥
-    function renderSelection() { selectionRoot?.render(<SelectionApp enabled={settings.enabled} selectionEnabled={settings.selection?.enabled !== false} hoverEnabled={settings.selection?.hoverEnabled === true} hoverPanel={settings.selection?.hoverPanel} autoTranslate={settings.selection?.autoTranslate === true} fixedAutoTranslate={settings.selection?.fixedAutoTranslate === true} pageUrl={selectionPageUrl} fontSize={settings.selection?.fontSize ?? DEFAULT_SELECTION.fontSize} theme={settings.selection?.theme ?? DEFAULT_SELECTION.theme} requestedPanel={selectionPanel} />); }
+    function renderSelection() { selectionRoot?.render(<SelectionApp enabled={settings.enabled} selectionEnabled={settings.selection?.enabled !== false} hoverEnabled={settings.selection?.hoverEnabled === true} hoverModifier={settings.selection?.hoverModifier} hoverPanel={settings.selection?.hoverPanel} autoTranslate={settings.selection?.autoTranslate === true} fixedAutoTranslate={settings.selection?.fixedAutoTranslate === true} pageUrl={selectionPageUrl} fontSize={settings.selection?.fontSize ?? DEFAULT_SELECTION.fontSize} theme={settings.selection?.theme ?? DEFAULT_SELECTION.theme} requestedPanel={selectionPanel} />); }
 
     // intensiveAction 按用户action控制当前句精听，rate只用于本次循环，不调用额外模型
     // DOM每轮重新确认边界，无法确认时退出并归还控制权，不能用捕获时刻当作句末
@@ -314,6 +387,7 @@ export default defineContentScript({
       if (event && replay.ownsEvent(event)) return;
       if (event?.type === 'play' && followOwnPlay === event.target && following) return;
       if (event?.type === 'play' && controller.getSnapshot().phase === 'RESUME') return;
+      if (sentenceMode) { sentenceMode = false; render(); }
       intensive.stop(); replay.cancel(); following = false; lastFollow = '';
       prefetchAbort?.abort(); prefetchAbort = undefined;
       prefetchRevision++; prefetchPending = false; stableCaption = ''; attemptedPrefetch.clear();
@@ -381,7 +455,7 @@ export default defineContentScript({
         renderSelection();
         render();
         void refreshProvider();
-      } catch (error) { console.warn('FlowWord 设置读取失败', error); }
+      } catch (error) { console.warn('FloWord 设置读取失败', error); }
     };
 
     // messages 意为接收扩展内部消息，message 提供操作，sender 用于确认本扩展身份
@@ -407,9 +481,15 @@ export default defineContentScript({
         })();
       }
       if (message.type === 'FLOWWORD_PING') return Promise.resolve({ type: 'FLOWWORD_STATUS', isVideoPage: Boolean(pageKey()), enabled: settings.enabled,
-        phase: controller.getSnapshot().phase, version: browser.runtime.getManifest().version } satisfies PageStatus);
+        phase: controller.getSnapshot().phase, version: browser.runtime.getManifest().version, title: document.title, url: location.href } satisfies PageStatus & { title: string; url: string });
+      if (message.type === 'FLOWWORD_PAGE_READER' && 'mode' in message) {
+        const mode = message.mode;
+        if (mode !== 'bilingual' && mode !== 'chinese' && mode !== 'paragraph' && mode !== 'off') return Promise.resolve({ ok: false });
+        if (mode !== 'off' && (!settings.enabled || !settings.onlineTranslation)) return Promise.resolve({ ok: false, error: '请先开启 FloWord 和联网翻译' });
+        return reader.start(mode).then(() => ({ ok: true }));
+      }
       if (message.type === 'FLOWWORD_PANEL_OPEN' && 'view' in message && (message.view === 'provider' || message.view === 'book' || message.view === 'scope')) {
-        if (!settings.enabled) return Promise.resolve({ ok: false, error: '请先在当前网页开启 FlowWord' });
+        if (!settings.enabled) return Promise.resolve({ ok: false, error: '请先在当前网页开启 FloWord' });
         if (!mounted || !pageKey()) { selectionPanel = { view: message.view, revision: (selectionPanel?.revision ?? 0) + 1 }; renderSelection(); return Promise.resolve({ ok: true }); }
         requestedPanel = { view: message.view, revision: (requestedPanel?.revision ?? 0) + 1 };
         render(); return Promise.resolve({ ok: true });
@@ -422,14 +502,33 @@ export default defineContentScript({
       }   // 后台撤权后只广播站点列表，无需继续读取已经失去权限的标签页网址
       if (message.type !== 'FLOWWORD_COMMAND' || !('command' in message)) return;
       return (async () => {
-        if (!settings.enabled || !pageKey()) return { ok: false, error: '请先开启悬浮球并打开受支持的视频页面' };
+        if (!settings.enabled || !pageKey()) return { ok: false, reason: !settings.enabled ? 'disabled' : 'no-video', error: '请先开启悬浮球并打开受支持的视频页面' };
+        const fromDesktop = 'desktop' in message && message.desktop === true;
         try {
           if (message.command === 'repeat-sentence') await repeatSentence();
           else if (message.command === 'toggle-playback') {
             if (controller.getSnapshot().phase === 'IDLE' && !controller.getSnapshot().canResume) await controller.capture(settings.offset);
             else await controller.resume();
           } else return { ok: false, error: '未知快捷键操作' };
-          return { ok: true, phase: controller.getSnapshot().phase };
+          const state = controller.getSnapshot();
+          if (fromDesktop && message.command === 'toggle-playback' && state.phase === 'ERROR' && !state.context) {
+            const errorText = state.error || '当前视频没有可读英文字幕';
+            const alreadyPaused = state.canResume;
+            controller.close();
+            return { ok: false, reason: 'no-subtitles', alreadyPaused, error: errorText };
+          }
+          const range = state.context ? sentenceRange(state.context) : undefined;
+          return {
+            ok: true,
+            phase: state.phase,
+            paused: state.phase !== 'IDLE' && state.phase !== 'RESUME',
+            text: state.context?.text ?? '',
+            start: range?.start,
+            end: range?.end,
+            title: document.title,
+            url: location.href,
+            videoKey: state.context?.videoKey,
+          };
         } catch (error) { return { ok: false, error: error instanceof Error ? error.message : '操作失败' }; }
       })();
     };
@@ -457,6 +556,7 @@ export default defineContentScript({
     });
     videoObserver.observe(document.body, { childList: true, subtree: true });
     ctx.onInvalidated(() => {
+      reader.close();
       scheduler.dispose(); videoObserver.disconnect();
       browser.storage.onChanged.removeListener(changed);
       browser.runtime.onMessage.removeListener(messages);

@@ -6,7 +6,7 @@ html { scrollbar-width: thin; scrollbar-color: var(--fw-strong) transparent; }
 
 .book-header { position: sticky; top: 0; z-index: 6; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; min-height: 56px; padding: 8px 20px; background: var(--fw-desk); }
 .book-wordmark { display: flex; align-items: center; gap: 12px; min-width: 228px; font-size: 14px; }
-.book-logo { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 6px; background: linear-gradient(135deg, #2b88d8, #0b4fa3); color: #fff; }
+.book-logo { display: grid; place-items: center; width: 26px; height: 26px; overflow: hidden; border-radius: 6px; background: linear-gradient(135deg, #2b88d8, #0b4fa3); color: #fff; }
 .book-top-nav { display: flex; gap: 2px; }
 .book .book-top-nav button { position: relative; padding: 7px 14px 10px; color: var(--fw-ink2); }
 .book .book-top-nav button::after { content: ""; position: absolute; left: 50%; bottom: 3px; width: 0; height: 3px; border-radius: 2px; background: var(--fw-green); transform: translateX(-50%); transition: width 167ms var(--fw-ease); }
@@ -58,6 +58,15 @@ html { scrollbar-width: thin; scrollbar-color: var(--fw-strong) transparent; }
 .book-search .fw-icon { position: absolute; right: 12px; top: 50%; color: var(--fw-ink2); transform: translateY(-50%); pointer-events: none; }
 .book .book-search input { width: 100%; min-height: 38px; padding-right: 38px; }
 .book .book-filters select { flex: 0 1 auto; max-width: 190px; font-size: 15px; }
+.fw-app .book-filter-toggle { display: none; }
+/* 窄窗口：六个筛选收进「筛选」按钮，展开时依次揭开 */
+@media (max-width: 480px) {
+  .book-search { flex: 1 1 0; margin-bottom: 0; }
+  .fw-app .book-filter-toggle { display: inline-flex; flex: none; min-height: 38px; }
+  .book-filter-toggle[aria-expanded="true"] { border-color: var(--fw-green); }
+  .book .book-filters:not([data-open="true"]) > :is(select, .fw-link) { display: none; }
+  .book .book-filters[data-open="true"] > select { flex: 1 1 calc(50% - 4px); max-width: none; animation: fw-in 250ms var(--fw-ease); }
+}
 .book .book-filters select[data-active="true"] { border-color: var(--fw-green); color: var(--fw-accent-text); }
 .book-batch-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 48px; margin-top: 6px; padding-left: 13px; color: var(--fw-ink2); font-size: 15px; }
 .book-batch-toolbar label { display: inline-flex; align-items: center; gap: 12px; }

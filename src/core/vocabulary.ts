@@ -10,7 +10,7 @@ export interface VocabularyCandidate {
   reason: string;
   meaning?: string;   // 仅固定表达带自行撰写的参考释义，单词由真实服务补充
   partOfSpeech?: VocabularyPartOfSpeech;
-  examTags?: string[];   // 考点标签由用户设置，本地规则不猜测
+  examTags?: string[];   // 收藏时可由 study-tags 按词表和句型推荐并由用户修改
 }
 
 interface PhraseEntry {
