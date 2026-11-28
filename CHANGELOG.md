@@ -1,5 +1,9 @@
 # 未发布 · 原生 Windows 版
 
+- 悬浮球当播放键用：视频已暂停时点一下继续播放（两端共用）：
+  - `MediaControl.State` 与 `PlayerLink.Session.PlaybackAsync` 统一区分 `Playing` / `Paused` / `Unknown` 三态；`InteractionController.resume(play)` 支持在显式播放请求下忽略 `pausedByUs` 并在句柄失效时恢复当前视频
+  - 扩展新增桌面专用命令 `play-pause` 与 `probe` 只读 `paused` 字段：在播时暂停并翻译，面板已开或视频已暂停时直接恢复播放不弹面板；`BrowserBridge.TryCommandAsync` 在旧扩展不认识 `play-pause` 时自动退回 `toggle-playback`
+  - 桌面悬浮球左键与全局快捷键 `Ctrl+Alt+F8` 浏览器分支接入 `play-pause`；右键菜单在视频已暂停时显示「继续播放」与「翻译这一句（保持暂停）」；设置新增「视频已暂停时点悬浮球」（`native.subtitle.pausedAction`，默认「继续播放」，可切回「翻译这一句」）；悬浮球图标仍平常保持 FW 标志、悬停提示预告操作
 - 悬浮球框选图标（原生桌面版）：
   - 平常始终显示 FW 标志，不再随前台窗口有无视频自动换图标；从悬浮球进入框选（左键无视频、菜单「框选翻译」）后，框选期间显示四角框选图标，完成或取消即恢复（`BallWindow.Capture`、`CaptureController.IsOpen`/`Closed`）
   - 修复框选图标画成「左上角缺角白方块」；`BallWindow.HitCapture` 改以球心为原点绘制对称四角取景框，外角收至距中心 8.6 单位，不再贴球边

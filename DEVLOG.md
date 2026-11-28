@@ -8,6 +8,13 @@
 
 ---
 
+## 2026-11-28 · 实现「悬浮球当播放键用」，全量发布并同步本机桌面版与 Chrome 扩展
+- 你的要求：自动完成本机 Chrome 扩展重载，并完成工作区新任务 [ball-play-key.md](docs/plans/ball-play-key.md)
+- 已完成：
+  - **悬浮球当播放键用（两端）**：按方案第 6 节推荐项实现 `MediaControl.State` / `PlayerLink.PlaybackAsync` 三态、`InteractionController.resume(play)`、扩展 `play-pause` 与 `probe.paused`、`BrowserBridge` 旧扩展自动退回 `toggle-playback`、桌面左键与 `Ctrl+Alt+F8` 接入、右键菜单「翻译这一句（保持暂停）」及设置「视频已暂停时点悬浮球」（默认继续播放，平常仍保持 FW 标志、悬停提示预告操作）；
+  - **回归验证**：`npm run check:brand`、`npm run typecheck`、`npm test`（61 文件 487 项）、`npm run native:build`、`npm run test:sites`（含 `play-pause` 三场景）与 `node windows/tests/run.mjs`（11 + 23 项，含 `play-pause` 与旧扩展退回）全通过；见 [测试报告](TEST_REPORT.md)
+  - **本机同步**：重新发布 Release（`windows/publish`）与 Debug、更新桌面快捷方式、同步并校验 `%LOCALAPPDATA%\FlowWord\ChromeExtension` 全部 631 个文件、启动最新 Release 桌面端并刷新 `Bridge\` 副本与日常 Chrome 扩展。
+
 ## 2026-11-28 · 悬浮球平常保持 FW，点击进入框选后才显示框选图标（并修复框选图标画成「左上角白方块」）
 - 你的问题与决定：悬浮球有时变成蓝球左上角一个缺角白方块；修好后你决定平常仍显示 FW，点击之后再变成框选图标
 - 原因：前台窗口没有视频且「没有视频时点悬浮球」为默认「框选翻译」时，悬浮球会自动改画框选图标；`BallWindow.Render` 的框选分支对字标坐标直接取 `Math.Abs`，而字标坐标原点在球左上角（0–32，中心 16），没减去中心，四角取景框只命中了左上一块

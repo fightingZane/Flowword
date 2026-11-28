@@ -1,3 +1,10 @@
+# 悬浮球当播放键用：视频已暂停时点一下继续播放（2026-11-28）
+
+- **品牌、类型与全部单元测试**：`npm run check:brand` 通过；`npm run typecheck` 0 错误；`npm test` 61 个文件共 **487** 项单测全过（新增 `tests/controller.test.ts` 验证 `resume(true)` 在原本已暂停与句柄失效时均能恢复播放）。
+- **扩展端真实浏览器回归（`npm run test:sites`）**：全部通过，新增 `play-pause` 三场景（播放中 → `READY` 且暂停；手动暂停后开面板 → `play-pause` → `IDLE` 且恢复播放；手动暂停无面板 → `play-pause` → 直接恢复播放且不弹面板），原有 `toggle-playback` 用例全部照常通过。
+- **原生构建与端到端套件**：`npm run native:build` 0 错误；`node windows/tests/run.mjs`（`native-e2e.ps1` 11 项 + `native-global-hooks.ps1` 23 项）全过，新增 `bridge-command` 验证 `play-pause` 往返（`resumed=true`）及旧扩展返回「未知桌面请求」时自动退回 `toggle-playback`。
+- **待实机目检**：YouTube / B 站 / PotPlayer / mpv 暂停后点球继续播放、右键「翻译这一句（保持暂停）」与 `Ctrl+Alt+F8` 实机表现。
+
 # 悬浮球框选图标：平常 FW、点击框选后才显示（2026-11-28）
 
 - Debug x64 `dotnet build --no-incremental` 0 错误，8 个警告均为原有（`App.xaml.cs`、`HostCommands.cs`、`TestHooks.cs`、`FloatingCard.cs`、`MainWindow.cs`、`SettingsPage.cs`），改动文件无新增警告；
