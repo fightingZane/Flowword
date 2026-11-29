@@ -1,3 +1,30 @@
+# 应用内更新：自动 / 手动更新与检查更新（2026-11-29）
+
+- **构建**：Debug x64 `dotnet build --no-incremental` 0 错误，新增文件（`UpdateService.cs`、`Updater.cs`）无警告；Release 发布到临时目录（未覆盖正在运行的 `windows/publish`）；`npm run check:brand` 通过；新增与改动的 Node 脚本 `node --check` 通过。
+- **更新端到端（`native-update.ps1`，Release 构建复制到临时目录运行，本机仿 GitHub 发布源）9 项全过**：
+  - 打包：`package-native.mjs` 生成文件清单与 99.0.0 安装包（35.8 MB）；
+  - 手动更新：启动后不安排后台检查；
+  - 检查更新：发布列表里的草稿（v999.0.0）和没有 `floword-update.json` 的发布被跳过，找到 99.0.0，状态卡显示发布日期、安装包大小与「更新内容」（截图 `test-results/native/update-available.png`）；
+  - 校验：清单 SHA-256 与安装包不符时下载后丢弃，提示「安装包校验失败（SHA-256 不一致）」，没有留下暂存目录；
+  - 下载：跟随 302 下载跳转，核对大小与 SHA-256，解压后逐个文件复核，进入「新版本 99.0.0 已准备好」（截图 `update-ready.png`）；
+  - 立即重启并更新：旧进程退出 → 新版本的安装步骤替换文件并重新打开，标记文件已装入，旧清单里有、新清单里没有的文件被删除，清单外的用户文件保留，重新打开后提示「已从 0.11.0 更新到 99.0.0」；
+  - 自动更新：后台检查发现新版本后直接下载到待安装；
+  - 启动时安装：进程被强制结束（模拟关机）后再次启动，先安装再自动打开；
+  - 退出时安装：从托盘退出（测试入口 `quit`）后替换文件，不再自动打开；安装日志记录 3 次安装。
+- **真实 GitHub 接口**：Release 构建、临时数据目录下点「检查更新」，请求 `api.github.com` 成功，仓库目前没有 Release，结果为「已是最新版本」并记下检查时间；独立数据目录下 `autoAllowed=false`，不在后台联网。
+- **原生回归（`node windows/tests/run.mjs`，同一 Release 构建）**：`native-e2e.ps1` 11 项、`native-global-hooks.ps1` 23 项、`native-update.ps1` 9 项全部通过（这次是桌面空闲时跑的，此前因桌面在用没验证的划词、悬停、截屏步骤也一并通过）。
+- **未覆盖**：安装目录需要管理员权限时的提权路径（会弹 UAC，未实机点）；真实 GitHub Release 的下载跳转（`release-assets.githubusercontent.com`）要等第一个正式版发布后实测；托盘「重启并更新」菜单项只经代码路径（与设置页按钮同一入口 `InstallNow`），未用真实右键点击。
+
+# 悬浮球在浏览器视频上点击误进框选截屏；扩展去掉学习助手总开关（2026-11-28）
+
+- **实机复现（真实数据目录 Debug 版 + 日常 Chrome 扩展）**：新增测试入口 `click-diagnose` 对 YouTube 窗口「(6) We Built an Auto-aiming Trash Can - YouTube - Google Chrome」逐步取证：桌面版启动后约 2 秒内 `connected=false`，媒体会话匹配 `smtc=null`（会话标题不带「(6) 」），结论 `noVideo=true` 即框选；连上扩展后 probe 回 `ready`，结论恢复为有视频。
+- **修复验证**：同一组真实标题经 `media-match` 测试入口，修复后匹配成功（修复前为 -1）；「(6) Lecture 10」仍不会错配「Lecture 1」。
+- **扩展**：`npm run typecheck` 0 错误；`npm run check:brand` 通过；`npm test` 62 个文件共 **489** 项全过（新增 `tests/settings-default.test.ts`：未写入时默认开启、仅显式 false 关闭）；`npm run build` 后 `test:e2e`（改为「装好即开启」「弹窗无总开关」「网站使用范围停用当前网站即卸载悬浮球且不改播放状态」）、`test:sites`、`test:scope`、`test:security`、`test:selection`、`test:upgrade`、`test:ui` 全部通过。
+- **已有问题，与本次无关**：`test:features` 第 5 步失败：从视频面板收藏的词被自动推荐考点多加了「听力理解」（`study-tags.ts` 规则「来自视频字幕 → 听力理解」），测试仍按推荐功能上线前的期望断言；首轮还出现过一次页面导航超时。
+- **原生**：Debug 与 Release（`npm run native:publish`）均 0 错误。`native-global-hooks.ps1` 新增「(6) 」「(12+) 」未读数标题匹配断言，两次运行均通过该断言；但两次都在之后依赖真实屏幕与焦点的步骤失败，且位置不同（第 183 行固定框自动翻译、第 329 行释义卡），`native-e2e.ps1` 的截屏识别步骤也读到了被遮挡的画面。测试期间桌面正在使用，这几步本次未验证，需在桌面空闲时重跑 `node windows/tests/run.mjs`。
+- **本机同步**：已备份 `%LOCALAPPDATA%\FlowWord\ChromeExtension`（`ChromeExtension.bak-20261128-153013`，654 个文件），镜像新构建后 631 个文件逐一校验哈希一致；已启动新版 Release 桌面端，原生消息登记指向 `Bridge\0.11.0-4ff237cc`。版本号未变（0.10.2），扩展不会自动重载，需在 Chrome 扩展页手动重新加载一次。
+- **待实机目检**：重新加载扩展后，YouTube 在播时点悬浮球暂停并出整句面板、暂停时点球继续播放；刚启动桌面版就点也不进框选；弹窗不再有开关。
+
 # 悬浮球当播放键用：视频已暂停时点一下继续播放（2026-11-28）
 
 - **品牌、类型与全部单元测试**：`npm run check:brand` 通过；`npm run typecheck` 0 错误；`npm test` 61 个文件共 **487** 项单测全过（新增 `tests/controller.test.ts` 验证 `resume(true)` 在原本已暂停与句柄失效时均能恢复播放）。

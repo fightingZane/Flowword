@@ -452,6 +452,29 @@ internal sealed class SubtitleController
         return await MediaControl.ForWindow(hwnd, browser ? title : "") is null;
     }
 
+    // DiagnoseClick 调试用：逐步列出左键「有没有视频」的判断依据（目标窗口、扩展探测、媒体会话匹配）
+    internal static async Task<JsonObject> DiagnoseClick(IntPtr hwnd)
+    {
+        var result = new JsonObject { ["lastExternal"] = Win32.ClassOf(InputWatcher.LastExternal), ["target"] = hwnd.ToInt64() };
+        if (hwnd == IntPtr.Zero) return result;
+        var process = Win32.ProcessName(hwnd);
+        var title = DesktopLearningSource.WindowTitle(hwnd);
+        result["process"] = process; result["class"] = Win32.ClassOf(hwnd); result["title"] = title;
+        result["browser"] = BrowserBridge.IsBrowserProcess(process);
+        result["connected"] = BrowserBridge.HasConnectedClient;
+        var probe = await BrowserBridge.ProbeStateAsync(process, title);
+        result["probeHasVideo"] = probe.HasVideo; result["probePaused"] = probe.Paused;
+        result["probeRaw"] = await BrowserBridge.ProbeRawAsync(process, title);
+        result["knownPlayer"] = PlayerLink.IsKnownPlayer(process);
+        var smtc = await MediaControl.ForWindow(hwnd, BrowserBridge.IsBrowserProcess(process) ? title : "");
+        result["smtc"] = smtc?.SourceAppUserModelId; result["smtcTitle"] = await MediaControl.Title(smtc);
+        result["noVideo"] = await CaptureActionForWindow(hwnd);
+        result["preview"] = (await PreviewClickAction()).ToString();
+        return result;
+    }
+
+    internal static IntPtr TestPickTarget() => PickTarget();
+
     private static string DescribeBridgeFallback(string reason) => reason switch
     {
         "not-connected" => "没连上浏览器里的 FloWord 扩展。安装并启用扩展后会自动连接",

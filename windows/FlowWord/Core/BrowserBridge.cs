@@ -722,6 +722,13 @@ internal static class BrowserBridge
         return new VideoProbe(null, null);
     }
 
+    // ProbeRawAsync 调试用：返回各扩展对 probe 的原始回复
+    internal static async Task<JsonArray> ProbeRawAsync(string process, string title)
+    {
+        var replies = await Task.WhenAll(OrderedClients(process, null).Select(client => SendAsync(client, new JsonObject { ["type"] = "probe", ["windowTitle"] = title }, 650)));
+        return new JsonArray(replies.Select(reply => (JsonNode?)reply?.DeepClone()).ToArray());
+    }
+
     // ProbeVideoAsync 查询目标浏览器标签页是否有视频；未授权或重名时保留未知状态
     public static async Task<bool?> ProbeVideoAsync(string process, string title) => (await ProbeStateAsync(process, title)).HasVideo;
 

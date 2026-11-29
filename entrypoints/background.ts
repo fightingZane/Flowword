@@ -116,16 +116,16 @@ export default defineBackground(() => {
     })().catch(() => {});
   });   // 扩展快捷键只作用于当前活动标签页，不拦截输入框普通按键
   async function updateBadge() {
-    const stored = await browser.storage.local.get(STORAGE.enabled);
-    const enabled = stored[STORAGE.enabled] === true;
     const summary = await reviewDueCount(100).catch(() => ({ count: 0, capped: false }));
-    await browser.action.setBadgeText({ text: summary.capped ? '99+' : summary.count ? String(summary.count) : enabled ? 'ON' : '' });
+    await browser.action.setBadgeText({ text: summary.capped ? '99+' : summary.count ? String(summary.count) : '' });
     await browser.action.setBadgeBackgroundColor({ color: '#355f47' });
-    await browser.action.setTitle({ title: summary.count ? 'FloWord · 今日待复习 ' + (summary.capped ? '100+' : summary.count) : enabled ? 'FloWord · 学习助手已开启' : 'FloWord · 开启学习助手' });
+    await browser.action.setTitle({ title: summary.count ? 'FloWord · 今日待复习 ' + (summary.capped ? '100+' : summary.count) : 'FloWord' });
   }
   const refresh = () => { void updateBadge().catch((error) => console.warn('FloWord 标识更新失败', error)); };
-  browser.runtime.onInstalled.addListener(refresh);
-  browser.runtime.onStartup.addListener(refresh);
+  // 学习助手总开关已移除：旧版留下的「关闭」在安装、更新或浏览器启动时清掉，按网站关闭只看「网站使用范围」
+  const clearLegacySwitch = () => { void browser.storage.local.get(STORAGE.enabled).then((stored) => stored[STORAGE.enabled] === false ? browser.storage.local.remove(STORAGE.enabled) : undefined).catch(() => {}); };
+  browser.runtime.onInstalled.addListener(() => { clearLegacySwitch(); refresh(); });
+  browser.runtime.onStartup.addListener(() => { clearLegacySwitch(); refresh(); });
   browser.storage.onChanged.addListener((changes, area) => {
     if (area === 'local' && STORAGE.enabled in changes) refresh();
     if (area === 'local' && changes[STORAGE.enabled]?.newValue === false) void abortImageCapture();

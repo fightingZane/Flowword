@@ -39,8 +39,19 @@ npm run native:publish
 | `FlowWord/Core/DesktopLearningSource.cs` | 最近学习和词本的桌面来源，匹配程序和媒体后回跳 |
 | `FlowWord/Core/AnkiExport.cs` | AnkiConnect 回环接口和本机收藏小图，字段、去重及 CSV 复用 TypeScript 学习引擎 |
 | `content/` | 学习浏览器注入脚本（复用扩展的视频与划词组件）与可信页面桥接 |
+| `FlowWord/Core/UpdateService.cs`、`Updater.cs` | 应用内更新：从 GitHub Releases 检查、下载并核对安装包，暂存后由新版本程序以 `--apply-update` 在旧进程退出后替换文件（先备份、失败还原）；设置在「设置 → 更新」 |
 | `migrate-from-electron.mjs` | 把旧版 Electron 桌面数据导出给原生版，首次启动自动导入 |
 | `tests/` | 原生版检查：`npm run native:test`；`npm run native:test:input` 仅跑真实鼠标；`npm run native:test:accept` 依次运行原生和真实输入检查。真实输入需要解锁屏幕，见 [实机验收清单](../docs/ACCEPTANCE.md) |
+
+## 发布更新
+
+应用内「检查更新」读取 GitHub 仓库 `fightingZane/Flowword` 的正式版 Release，找附件 `floword-update.json` 和它指向的安装包 ZIP。
+
+1. 调高 `FlowWord/FlowWord.csproj` 里的 `<Version>`（只认三段版本号，例如 0.11.1）
+2. 在仓库根目录运行 `npm run native:release`：发布到 `windows/publish`，写入文件清单 `app-files.json`，在 `release/native/` 生成 `FloWord-<版本>-win-x64.zip` 和 `floword-update.json`（更新内容默认取 `CHANGELOG.md` 第一节，可用 `--notes` 或 `--notes-file` 指定）
+3. 在 GitHub 新建 Release（标签例如 `v0.11.1`，不要勾 Pre-release），上传这两个文件并发布
+
+已装的用户：「自动更新」6 小时内在后台下载、退出或下次启动时装好；「手动更新」点「检查更新」后安装。只发布扩展、没有 `floword-update.json` 的 Release 会被忽略。
 
 ## 安全边界
 
@@ -50,3 +61,4 @@ npm run native:publish
 - 开启 Anki 集成后，Anki 专用接口可访问 `http://127.0.0.1:8765`。用户导出或开启自动同步时，随词条发送压缩小图给本机 AnkiConnect
 - 全局取词只看鼠标事件，不监听键盘；密码框一律不读；模拟复制前完整备份剪贴板、读完立即恢复，并标记不进剪贴板历史；终端、桌面、资源管理器里不模拟复制
 - 设置了 `FLOWWORD_NATIVE_DATA`（开发、测试）时按数据目录区分单实例锁，可与正在使用的正式版同时运行
+- 更新只访问 GitHub 的 HTTPS 地址（含跳转后的下载地址），不发送学习数据；安装包核对大小与 SHA-256，解压后按清单逐个文件复核，路径不能越出安装目录；独立数据目录（测试）下不在后台检查，Debug 构建只检查不安装，`FLOWWORD_UPDATE_FEED` 可指向本机测试源

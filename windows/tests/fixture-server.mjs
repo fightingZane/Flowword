@@ -1,4 +1,6 @@
+import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { basename, join } from 'node:path';
 // 原生版端到端检查用的本机测试页：/ 是一段英文；/video.html 是会动的「视频」画面 + 英文字幕 + 一段可划词的英文，并播放一段几乎无声的音频，让浏览器向系统报告「正在播放」
 const page = '<!doctype html><title>FlowWord fixture</title><body style="font:24px Georgia;padding:40px"><p id="p">Engineers take it for granted that thermal design must balance weight, cost and comfort.</p></body>';
 const video = `<!doctype html><title>FlowWord video fixture</title>
@@ -64,7 +66,38 @@ const trackPage = `<!doctype html><title>FlowWord track video fixture</title>
   <track kind="subtitles" srclang="en" label="English" src="/fixture.vtt" default>
 </video>
 </body>`;
+// 应用内更新的本机发布源（FLOWWORD_UPDATE_FIXTURE_ROOT 里放 floword-update.json 与安装包）：
+// /update/releases 仿 GitHub 发布列表，夹带一个草稿和一个没有更新清单的发布，验证会被跳过；/update/assets/<名称> 像 GitHub 一样先 302 跳到下载地址
+const updateRoot = process.env.FLOWWORD_UPDATE_FIXTURE_ROOT;
+const origin = 'http://127.0.0.1:18631';
+function serveUpdate(request, response) {
+  const path = new URL(request.url ?? '/', origin).pathname;
+  const fail = (status) => { response.writeHead(status); response.end(); };
+  if (!updateRoot) return fail(404);
+  const asset = (name) => ({ name, size: statSync(join(updateRoot, name)).size, browser_download_url: `${origin}/update/assets/${encodeURIComponent(name)}` });
+  if (path === '/update/releases') {
+    const manifestPath = join(updateRoot, 'floword-update.json');
+    const releases = [{ tag_name: 'extension-v0.10.2', draft: false, prerelease: false, html_url: `${origin}/update/page`, body: '', assets: [] }];
+    if (existsSync(manifestPath)) {
+      const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+      const assets = [asset('floword-update.json'), ...(existsSync(join(updateRoot, manifest.package)) ? [asset(manifest.package)] : [])];
+      releases.unshift({ tag_name: 'v999.0.0', draft: true, prerelease: false, html_url: `${origin}/update/page`, body: 'draft', assets });
+      releases.push({ tag_name: `v${manifest.version}`, draft: false, prerelease: false, html_url: `${origin}/update/page`, published_at: '2026-12-01T08:00:00Z', body: 'fixture release body', assets });
+    }
+    response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    response.end(JSON.stringify(releases));
+    return;
+  }
+  const [, kind, raw] = path.match(/^\/update\/(assets|blob)\/(.+)$/) ?? [];
+  const name = raw ? decodeURIComponent(raw) : '';
+  if (!kind || name !== basename(name) || !existsSync(join(updateRoot, name))) return fail(404);
+  if (kind === 'assets') { response.writeHead(302, { Location: `/update/blob/${encodeURIComponent(name)}` }); response.end(); return; }
+  response.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': statSync(join(updateRoot, name)).size });
+  createReadStream(join(updateRoot, name)).pipe(response);
+}
+
 createServer((request, response) => {
+  if (request.url?.startsWith('/update/')) { serveUpdate(request, response); return; }
   if (request.url?.startsWith('/fixture.vtt')) {
     response.writeHead(200, { 'Content-Type': 'text/vtt; charset=utf-8' });
     response.end(vtt);

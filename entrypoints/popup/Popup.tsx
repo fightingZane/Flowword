@@ -7,7 +7,6 @@ import { FlowMark, Icon } from '../../src/ui/Icons';
 export function Popup() {
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [page, setPage] = useState<PageStatus | null>(null);
-  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [hint, setHint] = useState('正在连接当前页面');
   const [error, setError] = useState('');
@@ -35,30 +34,17 @@ export function Popup() {
           const status = await browser.tabs.sendMessage(tab.id, { type: 'FLOWWORD_PING' }) as PageStatus;
           if (cancelled) return;
           setPage(status);
-          setHint(status.isVideoPage ? '当前视频已就绪' : '当前网页已就绪 · 选中英文即可翻译');
+          setHint(!status.enabled ? '此网站已在「网站使用范围」中关闭' : status.isVideoPage ? '当前视频已就绪' : '当前网页已就绪 · 选中英文即可翻译');
         } catch {
           if (!cancelled) setHint(tab.url?.startsWith('https://www.youtube.com/') ? '首次安装后，请刷新页面再打开插件' : '授权此网站后，可使用划词翻译和视频字幕学习');
         }
       } catch {
         if (!cancelled) setError('设置读取失败，请关闭插件面板后重试');
-      } finally {
-        if (!cancelled) setLoading(false);
       }
     }
     void initialize();
     return () => { cancelled = true; };
   }, []);
-
-  async function toggle() {
-    setSaving(true);
-    setError('');
-    try {
-      const enabled = !settings.enabled;
-      await writeSetting('enabled', enabled);
-      setSettings((previous) => ({ ...previous, enabled }));
-    } catch { setError('没有保存成功，请再试一次'); }
-    finally { setSaving(false); }
-  }
 
   async function resetPosition() {
     try {
@@ -74,7 +60,6 @@ export function Popup() {
       if (!granted) { setHint('没有授予网站权限'); return; }
       const response = await browser.runtime.sendMessage({ type: 'FLOWWORD_ENABLE_SITE', origin: siteOrigin });
       if (!response?.ok) throw new Error(response?.error || '站点启用失败');
-      await writeSetting('enabled', true); setSettings((previous) => ({ ...previous, enabled: true }));
       setHint('已授权此站，请刷新页面后选中英文或打开视频字幕');
     } catch (error) { setError(error instanceof Error ? error.message : '启用失败'); }
     finally { setSaving(false); }
@@ -113,11 +98,7 @@ export function Popup() {
   const host = siteOrigin ? new URL(siteOrigin).host : page ? 'youtube.com' : '';
   return <main className="popup">
     <header><span className="logo"><FlowMark size={23} /></span><span className="wordmark">FloWord</span><span className="version">{browser.runtime.getManifest().version}</span></header>
-    <section className="switch-card" data-enabled={settings.enabled}>
-      <div><strong>英文学习助手</strong><span>{settings.enabled ? '已开启 · 在授权站显示' : '已关闭 · 由你决定何时开启'}</span></div>
-      <button type="button" role="switch" aria-checked={settings.enabled} aria-label="FloWord 学习助手开关" disabled={loading || saving || (!page && !settings.enabled)} onClick={() => void toggle()}><span /></button>
-    </section>
-    <p className="page-hint" role="status"><span data-connected={Boolean(page)} />{host && <b>{host}</b>}{hint}</p>
+    <p className="page-hint" role="status"><span data-connected={Boolean(page?.enabled)} />{host && <b>{host}</b>}{hint}</p>
     {siteOrigin && !page && <button type="button" className="fw-primary popup-wide" disabled={saving} onClick={() => void enableSite()}>在此网站启用 · {siteOrigin}</button>}
     {error && <p className="error" role="alert">{error}</p>}
     {due && <button type="button" className={`popup-wide popup-review${due === '0' ? '' : ' fw-primary'}`} aria-label={`今日待复习 ${due} · 开始复习`} onClick={() => void browser.tabs.create({ url: browser.runtime.getURL('/wordbook.html') + '?review=1' })}><Icon name="review" size={18} /><span>今日待复习</span><strong>{due}</strong></button>}
@@ -132,6 +113,6 @@ export function Popup() {
       <button type="button" onClick={() => void openPanel('provider')}><Icon name="settings" size={18} /><span>云端模型与快捷键设置</span></button>
       <button type="button" onClick={() => void resetPosition()}><Icon name="refresh" size={18} /><span>重置悬浮球位置</span></button>
     </footer>
-    <details className="howto" open={!settings.enabled}><summary>怎么用</summary><ol><li>选中网页英文，或打开视频的 <b>English 字幕</b></li><li>点击「翻译」，或点击悬浮球暂停视频</li><li>收藏值得记住的词句，进入词本复习</li></ol><p>右键悬浮球配置外观{imageKey && <> · 框选图片 <kbd>{imageKey}</kbd></>}</p></details>
+    <details className="howto" open={!page}><summary>怎么用</summary><ol><li>选中网页英文，或打开视频的 <b>English 字幕</b></li><li>点击「翻译」，或点击悬浮球暂停视频</li><li>收藏值得记住的词句，进入词本复习</li></ol><p>右键悬浮球配置外观{imageKey && <> · 框选图片 <kbd>{imageKey}</kbd></>}</p></details>
   </main>;
 }

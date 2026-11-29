@@ -108,13 +108,13 @@ internal static class MediaControl
     // MatchTitle 优先匹配完整标题，其次匹配带窗口后缀的标题；唯一会话可覆盖播放器只显示应用名的情况
     internal static int MatchTitle(string windowTitle, IReadOnlyList<string> titles, string expectedTitle = "")
     {
-        var window = windowTitle.Trim();
-        var expected = expectedTitle.Trim();
+        var window = CleanTitle(windowTitle);
+        var expected = CleanTitle(expectedTitle);
         var winner = -1;
         var best = 0;
         for (var index = 0; index < titles.Count; index++)
         {
-            var title = titles[index].Trim();
+            var title = CleanTitle(titles[index]);
             if (expected.Length > 0 && !string.Equals(expected, title, StringComparison.OrdinalIgnoreCase) && !string.Equals(expected, window, StringComparison.OrdinalIgnoreCase)) continue;
             var complete = string.Equals(window, title, StringComparison.OrdinalIgnoreCase);
             var withSuffix = new[] { " - ", " – ", " — ", " | ", " · " }.Any(separator => window.StartsWith(title + separator, StringComparison.OrdinalIgnoreCase) || window.EndsWith(separator + title, StringComparison.OrdinalIgnoreCase));
@@ -126,6 +126,9 @@ internal static class MediaControl
         }
         return winner;
     }
+
+    // CleanTitle 去掉网页标题开头的未读数，例如 YouTube 的「(6) 视频名」，媒体会话标题里没有这一段
+    private static string CleanTitle(string value) => System.Text.RegularExpressions.Regex.Replace(value.Trim(), @"^\(\d+\+?\)\s+", "");
 
     public static double? Position(GlobalSystemMediaTransportControlsSession? session)
     {

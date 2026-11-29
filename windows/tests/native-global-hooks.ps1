@@ -110,8 +110,12 @@ try {
   $matched = Hook @{ type = 'media-match'; window = "$fixtureTitle - Microsoft Edge"; titles = @('Other video', $fixtureTitle) }
   $duplicate = Hook @{ type = 'media-match'; window = "$fixtureTitle - Microsoft Edge"; titles = @($fixtureTitle, $fixtureTitle) }
   $unmatched = Hook @{ type = 'media-match'; window = $fixtureTitle; titles = @('Other video', 'Third video') }
-  if ($matched.index -ne 1 -or $duplicate.index -ne -1 -or $unmatched.index -ne -1) { throw '媒体会话标题匹配选错对象' }
-  $cases.Add('媒体会话定位：同程序不同标题选中目标，重名和不匹配时返回空')
+  # YouTube 有未读通知时窗口标题前面多一段「(6) 」，媒体会话标题里没有；悬浮球判断「有没有视频」时传入的期望标题就是窗口标题
+  $youtubeWindow = "(6) $fixtureTitle - YouTube - Google Chrome"
+  $counter = Hook @{ type = 'media-match'; window = $youtubeWindow; titles = @($fixtureTitle); expected = $youtubeWindow }
+  $counterPick = Hook @{ type = 'media-match'; window = "(12+) $fixtureTitle - YouTube - Google Chrome"; titles = @('Other video', $fixtureTitle) }
+  if ($matched.index -ne 1 -or $duplicate.index -ne -1 -or $unmatched.index -ne -1 -or $counter.index -ne 0 -or $counterPick.index -ne 1) { throw '媒体会话标题匹配选错对象' }
+  $cases.Add('媒体会话定位：同程序不同标题选中目标，重名和不匹配时返回空，网页标题前的未读数「(6) 」不影响匹配')
   # 字幕定位：合成画面（窗口播放两帧 / 全屏一帧）
   $f1 = Join-Path $Out 'frame-1.png'; $f2 = Join-Path $Out 'frame-2.png'; $f3 = Join-Path $Out 'frame-full.png'
   [W]::Frame($f1, 1, $false); [W]::Frame($f2, 2, $false); [W]::Frame($f3, 3, $true)

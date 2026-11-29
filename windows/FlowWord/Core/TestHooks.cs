@@ -129,6 +129,13 @@ internal static class TestHooks
                 return new JsonObject { ["ok"] = hwnd != IntPtr.Zero, ["rect"] = hwnd == IntPtr.Zero ? null : await Uia.Locate(hwnd, command["text"]!.ToString()) };
             }
             case "ball-click": await App.Subtitles.Toggle(); return new JsonObject { ["ok"] = true };
+            case "click-diagnose":
+            {
+                var hwnd = command["title"]?.ToString() is { Length: > 0 } wanted ? FindWindow(wanted) : UI.SubtitleController.TestPickTarget();
+                var diag = await UI.SubtitleController.DiagnoseClick(hwnd);
+                diag["ok"] = hwnd != IntPtr.Zero;
+                return diag;
+            }
             case "ball-move":
             {
                 await App.Ball!.TestMove((int)command["x"]!, (int)command["y"]!);
@@ -206,6 +213,15 @@ internal static class TestHooks
             {
                 var ids = BrowserBridge.DiscoverExtensionIds([command["root"]!.ToString()]);
                 return new JsonObject { ["ok"] = true, ["ids"] = new JsonArray(ids.Select(id => (JsonNode)id).ToArray()) };
+            }
+            case "update-state": { var state = UpdateService.TestState(); state["ok"] = true; return state; }
+            // quit 与托盘「退出」相同；先写回结果再退出
+            case "quit": _ = Task.Delay(300).ContinueWith(_ => App.Shell?.DispatcherQueue.TryEnqueue(App.Quit)); return new JsonObject { ["ok"] = true };
+            // update-auto-now 立即跑一次后台自动更新（检查 → 下载），等到有结果
+            case "update-auto-now":
+            {
+                await UpdateService.AutoRun();
+                var state = UpdateService.TestState(); state["ok"] = true; return state;
             }
             case "bridge-copy-test":
             {

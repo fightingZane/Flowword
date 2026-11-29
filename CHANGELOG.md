@@ -1,5 +1,17 @@
-# 未发布 · 原生 Windows 版
+# 0.11.0 · 原生 Windows 版（2026-11-29）
 
+- 应用内更新（原生桌面版）：
+  - 「设置」新增第 6 类「更新」：状态卡显示当前版本、上次检查时间、新版本号、发布日期、安装包大小与更新内容，按状态给出「检查更新」「下载并安装」「取消下载」「立即重启并更新」；「关于」移到这一类
+  - 更新方式 `native.update.mode`：`auto`（默认）后台每 6 小时检查（启动后至少 45 秒才查，不拖慢启动）并直接下载，就绪时托盘气泡提示、托盘菜单出现「重启并更新到 x.y.z」，退出或下次启动时安装；`manual` 只在点「检查更新」时联网
+  - `Core/UpdateService.cs`：读取 GitHub Releases 列表，跳过草稿、预发布和没有 `floword-update.json` 的发布，按版本号取最新；只接受 GitHub 与 `*.githubusercontent.com` 的 HTTPS 地址（跳转后的最终地址也核对），跟随系统代理；边下边算 SHA-256 并核对大小，解压时拒绝越界路径，再按包内 `app-files.json` 逐个文件复核
+  - `Core/Updater.cs`：由新版本自己的 `FlowWord.exe --apply-update <任务文件>` 在旧进程退出后替换文件；先备份、程序本体最后替换，被占用的文件先改名再放新文件，失败自动还原；按新旧清单删除不再需要的旧文件，清单外的文件不动；安装目录不可写时只让替换那一步请求管理员权限；替换期间再次打开 FloWord 会等安装结束后用新文件启动
+  - 新增 `scripts/package-native.mjs` 与 `npm run native:release`：给发布目录写文件清单、打 ZIP、生成 `floword-update.json`；上传到 GitHub 正式版 Release 即可被应用内更新找到
+  - 新增测试入口 `update-state`、`update-auto-now`、`quit`，测试夹具 `/update/*` 仿 GitHub 发布接口，`windows/tests/native-update.ps1`（`npm run native:test:update`，也并入 `npm run native:test`）
+
+- 修复桌面悬浮球在浏览器视频上点击却进入框选截屏（两端）：
+  - `MediaControl.MatchTitle` 先去掉网页标题开头的未读数（YouTube 有通知时窗口标题是「(6) 视频名 - YouTube - Google Chrome」，系统媒体会话标题不带这一段），扩展暂时连不上、刚启动或回「已关闭」时，悬浮球仍能凭系统媒体会话认出视频，不再误判为「没有视频」进入框选
+  - 扩展去掉工具栏弹窗里的「英文学习助手」总开关：装好即开启（`flowword.enabled.v1` 未写入即视为开启，后台在安装、更新与浏览器启动时清掉旧版留下的「关闭」），进入视频就能用；按网站关闭统一走「总设置 · 网站使用范围」，弹窗在已停用的网站提示「此网站已在「网站使用范围」中关闭」；工具栏图标不再显示 `ON` 角标
+  - 新增测试入口 `click-diagnose`：逐步列出悬浮球左键「有没有视频」的判断依据（目标窗口、扩展探测原始回复、媒体会话匹配）
 - 悬浮球当播放键用：视频已暂停时点一下继续播放（两端共用）：
   - `MediaControl.State` 与 `PlayerLink.Session.PlaybackAsync` 统一区分 `Playing` / `Paused` / `Unknown` 三态；`InteractionController.resume(play)` 支持在显式播放请求下忽略 `pausedByUs` 并在句柄失效时恢复当前视频
   - 扩展新增桌面专用命令 `play-pause` 与 `probe` 只读 `paused` 字段：在播时暂停并翻译，面板已开或视频已暂停时直接恢复播放不弹面板；`BrowserBridge.TryCommandAsync` 在旧扩展不认识 `play-pause` 时自动退回 `toggle-playback`

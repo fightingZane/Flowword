@@ -41,7 +41,7 @@ public partial class App : Application
     {
         // 单实例：再次启动时唤醒已运行的实例并退出
         // 指定了独立数据目录（开发、自动化测试）时按目录区分实例，可与正在使用的正式版同时运行
-        var scope = Environment.GetEnvironmentVariable("FLOWWORD_NATIVE_DATA") is { Length: > 0 } custom ? "." + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(custom).ToLowerInvariant())))[..12] : "";
+        var scope = AppPaths.InstanceScope;
         single = new Mutex(true, "FloWord.Native.Single" + scope, out var first);
         wake = new EventWaitHandle(false, EventResetMode.AutoReset, "FloWord.Native.Wake" + scope);
         if (!first) { wake.Set(); Exit(); return; }
@@ -51,6 +51,8 @@ public partial class App : Application
         AppPaths.Ensure();
         try { File.Delete(Path.Combine(AppPaths.DataDir, "startup.log")); } catch { }
         Settings.Load(); Trace("settings loaded");
+        // 已下载好的新版本在显示界面前安装：交给新版本的安装步骤，本进程退出，装好后按同样参数重新打开
+        if (UpdateService.ApplyAtStartup(Environment.GetCommandLineArgs().Skip(1).ToArray())) { Trace("applying update"); Environment.Exit(0); return; }
         Engine = new Engine(dispatcher);
         Host = new HostWindow();
         var engineStart = Engine.Start(Host.Handle);
@@ -70,6 +72,7 @@ public partial class App : Application
         Ball = new BallWindow(); Ball.Place(); Trace("ball placed");
         Capture.Prewarm(); Trace("capture prewarmed");
         TestHooks.Start(dispatcher);
+        UpdateService.Start(dispatcher);
         if (!Settings.Flag("native.onboarded") && Shell.Content?.XamlRoot is { } root) await Onboarding.Show(root);
     }
 
@@ -78,7 +81,10 @@ public partial class App : Application
         if (id == -1)
         {
             var ballVisible = (Settings.Get("desktopBall") as JsonObject)?["visible"]?.GetValue<bool>() != false;
-            Host.ShowMenu([(1, "打开 FloWord"), (2, "框选翻译\t" + string.Join("+", Core.Hotkeys.Display(Hotkeys.Shortcut("capture")))), (3, "查词与翻译"), (4, "单词本"), (7, "视频字幕"), (8, "屏幕取词"), (0, ""), (5, ballVisible ? "隐藏悬浮球" : "显示悬浮球"), (6, "设置"), (0, ""), (9, "退出 FloWord")]);
+            var items = new List<(int, string)> { (1, "打开 FloWord"), (2, "框选翻译\t" + string.Join("+", Core.Hotkeys.Display(Hotkeys.Shortcut("capture")))), (3, "查词与翻译"), (4, "单词本"), (7, "视频字幕"), (8, "屏幕取词"), (0, ""), (5, ballVisible ? "隐藏悬浮球" : "显示悬浮球"), (6, "设置"), (0, "") };
+            if (UpdateService.State == UpdateService.Phase.Ready && UpdateService.Latest is { } ready) items.Add((10, $"重启并更新到 {ready.Version}"));
+            items.Add((9, "退出 FloWord"));
+            Host.ShowMenu(items);
             return;
         }
         switch (id)
@@ -92,12 +98,14 @@ public partial class App : Application
             case 7: Shell?.Open("video"); break;
             case 8: Shell?.Open("screen"); break;
             case 9: Quit(); break;
+            case 10: UpdateService.InstallNow(); break;
         }
     }
 
-    // Quit 真正退出：注销快捷键、移除托盘、关闭桥接与全部窗口
+    // Quit 真正退出：注销快捷键、移除托盘、关闭桥接与全部窗口；有已下载好的新版本时交给安装步骤，在退出后安装
     internal static void Quit()
     {
+        UpdateService.ApplyOnExit();
         BrowserBridge.Stop(); LiveCaptionMode.Stop(); Hotkeys.UnregisterAll(); Host.WatchClipboard(false); Host.RemoveTray(); CodexBridge.Stop();
         Ball?.Close(); Shell?.Quit();
         Current.Exit();

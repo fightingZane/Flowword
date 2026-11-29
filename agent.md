@@ -39,7 +39,7 @@ npm run build
 ```
 
 - **扩展**　开发用 `npm run dev`，安装时在扩展管理页加载 `.output/chrome-mv3`。首次跑浏览器回归前执行 `npm run browser:install`，完整回归用 `npm run verify`，分发 ZIP 用 `npm run zip`。
-- **原生 Windows 版**　`npm run native:publish` 生成 `windows/publish/FlowWord.exe`，`npm run native:test` 跑原生版端到端检查；用 Visual Studio 打开 `windows/FlowWord.Native.sln`（x64）调试
+- **原生 Windows 版**　`npm run native:publish` 生成 `windows/publish/FlowWord.exe`，`npm run native:test` 跑原生版端到端检查（含应用内更新，单跑用 `npm run native:test:update`），`npm run native:release` 生成上传到 GitHub Releases 的更新安装包（步骤见 [windows/README.md](windows/README.md)「发布更新」）；用 Visual Studio 打开 `windows/FlowWord.Native.sln`（x64）调试
 - **桌面**　运行 `npm run desktop:build` 后用 `npm run desktop:start` 启动预览。自动化回归用 `npm run desktop:test`，生成便携包用 `npm run desktop:package`。
 - **专项**　字幕用 `npm run test:captions` 和 `npm run test:dom-replay`，划词策略用 `npm run test:selection-policy`，词典、OCR、PDF 分别用 `npm run test:dictionary`、`npm run test:ocr`、`npm run test:pdf`。脚本入口以 [package.json](package.json) 为准。
 

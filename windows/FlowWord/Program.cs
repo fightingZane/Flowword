@@ -13,6 +13,13 @@ public static class Program
         if (BrowserBridge.IsBridgeInvocation(args))
             return BrowserBridge.RunHost();
 
+        // 安装更新：新版本从暂存目录以 --apply-update 运行，等旧版本退出后替换文件，不启动界面
+        if (args.Length > 0 && args[0] == Updater.Argument)
+            return Updater.Run(args);
+        // 正在替换文件时又被打开：等安装结束后用新文件重新启动，避免占住正在被替换的程序文件
+        if (Updater.InProgress(AppPaths.InstanceScope))
+            return Updater.WaitThenRelaunch(AppPaths.InstanceScope, args);
+
         WinRT.ComWrappersSupport.InitializeComWrappers();
         Microsoft.UI.Xaml.Application.Start(_ =>
         {

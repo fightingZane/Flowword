@@ -13,7 +13,7 @@ export async function handleSettingsAccess(message: { type?: string; token?: str
   if (tabId === undefined) return { ok: false, error: '设置会话必须从FloWord面板打开' };
   if (message.type === 'FLOWWORD_SETTINGS_EMBED_CREATE') {
     if (sender.frameId !== 0 || !/^https?:\/\//.test(sender.url || '')) return { ok: false, error: '无效设置入口' };
-    const enabled = (await browser.storage.local.get(STORAGE.enabled))[STORAGE.enabled] === true;
+    const enabled = (await browser.storage.local.get(STORAGE.enabled))[STORAGE.enabled] !== false;
     const origin = new URL(sender.url!).origin;
     if (!enabled || (origin !== 'https://www.youtube.com' && !await browser.permissions.contains({ origins: [origin + '/*'] }))) return { ok: false, error: '请先在当前网站启用FloWord' };
     const token = crypto.randomUUID();

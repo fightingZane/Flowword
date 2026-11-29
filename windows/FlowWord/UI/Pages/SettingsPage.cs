@@ -2,11 +2,12 @@ using System.Text.Json.Nodes;
 using FlowWord.Core;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Navigation;
 
 namespace FlowWord.UI.Pages;
 
-// SettingsPage 设置：合并为 5 个分类（翻译服务、快捷键、功能选项、外观、数据），支持跨分类搜索。
+// SettingsPage 设置：6 个分类（翻译服务、快捷键、功能选项、外观、数据、更新），支持跨分类搜索。
 // 「功能选项」按功能页分小节（视频字幕、屏幕取词、学习浏览器、单词本），每节标题旁可一键打开功能页，
 // 同一开关通过 FeatureOptions 与功能页双向同步
 internal sealed class SettingsPage : AppPage
@@ -31,6 +32,15 @@ internal sealed class SettingsPage : AppPage
     private readonly StackPanel cloudFields, cliFields;
     private readonly Border modelSection;
     private readonly UIElement videoSection, screenSection, browserSection, wordbookSection;
+    private readonly UIElement updateCard;
+    private readonly FontIcon updateIcon = Ui.Icon("", 28);
+    private readonly TextBlock updateTitle = Ui.Strong("");
+    private readonly TextBlock updateDetail = Ui.Caption("");
+    private readonly TextBlock updateOutcome = Ui.Caption("");
+    private readonly TextBlock updateNotesText = Ui.Body2("");
+    private readonly ProgressBar updateProgress = new() { IsIndeterminate = true, Maximum = 100 };
+    private Expander updateNotes = null!;
+    private Button checkButton = null!, downloadButton = null!, restartButton = null!, cancelButton = null!;
 
     public SettingsPage()
     {
@@ -97,9 +107,114 @@ internal sealed class SettingsPage : AppPage
         Section("数据", "所有收藏、复习记录和设置都只保存在本机。");
         Add(Ui.SettingRow("\uE8B7", "数据文件夹", AppPaths.DataDir, Ui.Button("打开", null, () => _ = Windows.System.Launcher.LaunchFolderPathAsync(AppPaths.DataDir))));
         Add(Ui.SettingRow("\uEDE1", "备份与恢复", "在单词本页导出或导入 JSON 备份（不含模型密钥）", Ui.Button("打开单词本", null, () => App.Shell?.Open("wordbook"))));
-        Add(Ui.SettingRow("\uE946", "关于", $"FloWord 原生版 {typeof(App).Assembly.GetName().Version?.ToString(3)} · WinUI 3", Ui.Button("重看新手引导", null, () => _ = Onboarding.Show(XamlRoot))));
+
+        // 6. 更新
+        Category("update", "更新");
+        Section("更新", "检查并安装 FloWord 原生版的新版本。单词本、复习记录和设置都在数据文件夹里，更新不会改动。");
+        updateCard = Add(BuildUpdateCard());
+        keywords[updateCard] = "检查更新 升级 新版本 版本号 自动更新 手动更新";
+        var updateMode = FeatureOptions.BoundCombo(
+            UpdateService.ModeKey,
+            () => UpdateService.Manual ? "manual" : "auto",
+            async value => { await App.Settings.Set(UpdateService.ModeKey, value); UpdateService.Schedule(value == "auto" ? TimeSpan.FromSeconds(5) : null); },
+            "更新方式", 160,
+            ("auto", "自动更新"), ("manual", "手动更新"));
+        Add(Ui.SettingRow("", "更新方式", "自动：后台定期检查并下载，退出或下次启动时安装。手动：只在点「检查更新」时联网，装不装由你决定", updateMode));
+        Add(Ui.SettingRow("", "关于", $"FloWord 原生版 {UpdateService.Current} · WinUI 3", Ui.Button("重看新手引导", null, () => _ = Onboarding.Show(XamlRoot))));
+        Add(Ui.Caption("检查更新只访问 GitHub 上的 FloWord 发布页，不发送任何学习数据。安装包下载后核对 SHA-256 校验值，安装前备份当前版本，替换失败会自动还原。"));
+        Loaded += (_, _) => { UpdateService.Changed += RefreshUpdate; RefreshUpdate(); };
+        Unloaded += (_, _) => UpdateService.Changed -= RefreshUpdate;
 
         BuildLayout();
+    }
+
+    // BuildUpdateCard 更新状态卡：与 Windows 更新页一致，左侧状态图标，中间标题和说明，右侧当前能做的操作；下方是进度条与更新内容
+    private Border BuildUpdateCard()
+    {
+        checkButton = Ui.Button("检查更新", "", () => _ = UpdateService.Check(user: true));
+        downloadButton = Ui.Button("下载并安装", "", () => _ = UpdateService.Download(), accent: true);
+        restartButton = Ui.Button("立即重启并更新", "", UpdateService.InstallNow, accent: true);
+        cancelButton = Ui.Button("取消下载", "", UpdateService.CancelDownload);
+        var head = new Grid { ColumnSpacing = 16 };
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        updateIcon.VerticalAlignment = VerticalAlignment.Center;
+        head.Children.Add(updateIcon);
+        updateTitle.FontSize = 16;
+        var text = Ui.Stack(2, updateTitle, updateDetail); text.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(text, 1); head.Children.Add(text);
+        var actions = Ui.Row(8, cancelButton, checkButton, downloadButton, restartButton); actions.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(actions, 2); head.Children.Add(actions);
+        updateProgress.Visibility = Visibility.Collapsed;
+        Ui.AutomationName(updateProgress, "更新进度");
+        var page = Ui.Link("在 GitHub 查看发布说明 →", () => _ = Windows.System.Launcher.LaunchUriAsync(new Uri(UpdateService.Latest?.Page ?? UpdateService.ReleasesPage)));
+        updateNotesText.IsTextSelectionEnabled = true;
+        updateNotes = new Expander { Header = "更新内容", Content = Ui.Stack(6, updateNotesText, page), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Visibility = Visibility.Collapsed };
+        Ui.AutomationName(updateNotes, "更新内容");
+        updateOutcome.Visibility = Visibility.Collapsed;
+        return Ui.Card(Ui.Stack(12, head, updateProgress, updateOutcome, updateNotes), 20);
+    }
+
+    // RefreshUpdate 按 UpdateService 的状态刷新更新卡
+    private void RefreshUpdate()
+    {
+        var phase = UpdateService.State;
+        var latest = UpdateService.Latest;
+        var current = UpdateService.Current;
+        string glyph = "", title, detail;
+        Brush brush = Ui.Accent;
+        switch (phase)
+        {
+            case UpdateService.Phase.Checking:
+                title = "正在检查更新…"; detail = $"当前版本 {current}"; break;
+            case UpdateService.Phase.UpToDate:
+                glyph = ""; brush = Ui.Res("SystemFillColorSuccessBrush");
+                title = "已是最新版本"; detail = $"当前版本 {current} · 上次检查 {When(UpdateService.LastCheck)}"; break;
+            case UpdateService.Phase.Available when latest is not null:
+                glyph = ""; title = $"发现新版本 {latest.Version}";
+                detail = $"当前版本 {current}" + (latest.Published is { } at ? $" · 发布于 {at.LocalDateTime:yyyy-MM-dd}" : "") + $" · 安装包 {UpdateService.Megabytes(latest.Size)}";
+                if (!UpdateService.InstallAllowed) detail += " · 开发版不自动安装";
+                break;
+            case UpdateService.Phase.Downloading when latest is not null:
+                glyph = ""; title = $"正在下载 {latest.Version}";
+                detail = $"已下载 {UpdateService.Megabytes(UpdateService.Received)} / {UpdateService.Megabytes(latest.Size)}，完成后核对校验值"; break;
+            case UpdateService.Phase.Ready when latest is not null:
+                glyph = ""; title = $"新版本 {latest.Version} 已准备好";
+                detail = "退出或下次启动 FloWord 时自动安装，也可以现在重启更新"; break;
+            case UpdateService.Phase.Failed:
+                glyph = ""; brush = Ui.Res("SystemFillColorCautionBrush");
+                title = latest is not null && latest.Version > current ? "更新没有完成" : "检查更新失败"; detail = UpdateService.Error; break;
+            default:
+                title = $"FloWord {current}"; detail = UpdateService.LastCheck is null ? "还没有检查过更新" : $"上次检查 {When(UpdateService.LastCheck)}"; break;
+        }
+        updateIcon.Glyph = glyph; updateIcon.Foreground = brush;
+        updateTitle.Text = title; updateDetail.Text = detail;
+        Ui.AutomationName(updateTitle, title);
+        var busy = phase is UpdateService.Phase.Checking or UpdateService.Phase.Downloading;
+        var offer = phase is UpdateService.Phase.Available or UpdateService.Phase.Ready;
+        checkButton.Visibility = busy ? Visibility.Collapsed : Visibility.Visible;
+        if (offer && UpdateService.InstallAllowed) checkButton.ClearValue(StyleProperty); else checkButton.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
+        downloadButton.Visibility = phase == UpdateService.Phase.Available && UpdateService.InstallAllowed ? Visibility.Visible : Visibility.Collapsed;
+        restartButton.Visibility = phase == UpdateService.Phase.Ready ? Visibility.Visible : Visibility.Collapsed;
+        cancelButton.Visibility = phase == UpdateService.Phase.Downloading ? Visibility.Visible : Visibility.Collapsed;
+        updateProgress.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+        updateProgress.IsIndeterminate = phase == UpdateService.Phase.Checking || latest is not { Size: > 0 };
+        if (phase == UpdateService.Phase.Downloading && latest is { Size: > 0 }) updateProgress.Value = Math.Min(100, UpdateService.Received * 100.0 / latest.Size);
+        updateOutcome.Text = UpdateService.LastOutcome ?? "";
+        updateOutcome.Visibility = UpdateService.LastOutcome is null ? Visibility.Collapsed : Visibility.Visible;
+        var notes = latest is not null && latest.Version > current && phase is UpdateService.Phase.Available or UpdateService.Phase.Downloading or UpdateService.Phase.Ready;
+        updateNotesText.Text = latest?.Notes is { Length: > 0 } body ? body : "这个版本没有附带说明。";
+        updateNotes.Visibility = notes ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private static string When(DateTimeOffset? at)
+    {
+        if (at is not { } value) return "从未";
+        var local = value.LocalDateTime;
+        if (local.Date == DateTime.Today) return "今天 " + local.ToString("HH:mm");
+        if (local.Date == DateTime.Today.AddDays(-1)) return "昨天 " + local.ToString("HH:mm");
+        return local.ToString("M月d日 HH:mm");
     }
 
     // BuildLayout 顶部固定：标题、搜索框和分类栏；下方只滚动当前分类的内容
@@ -255,6 +370,9 @@ internal sealed class SettingsPage : AppPage
                 break;
             case "data":
                 Select("data");
+                break;
+            case "update":
+                Select("update");
                 break;
         }
         if (scrollTo is not null) DispatcherQueue.TryEnqueue(() => scrollTo.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0.08 }));

@@ -118,6 +118,7 @@ try {
   foreach ($pair in @(
     @{ q = '快捷'; name = 'dark-search-hotkey.png' },
     @{ q = '字幕'; name = 'dark-search-subtitle.png' },
+    @{ q = '更新'; name = 'dark-search-update.png' },
     @{ q = '不存在的词xyz'; name = 'dark-search-empty.png' }
   )) {
     $vp.SetValue($pair.q); Start-Sleep -Milliseconds 300

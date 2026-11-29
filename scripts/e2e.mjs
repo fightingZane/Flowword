@@ -40,14 +40,10 @@ async function setupPage() {
 
 try {
   await setupPage();
-  await page.waitForTimeout(400);
-  assert.equal(await page.locator('flowword-ui').count(), 0);
-  log('初始关闭，不显示悬浮球');
-
-  await enable(true);
   await ball().waitFor();
+  await page.waitForTimeout(400);
   assert.equal(await ball().count(), 1);
-  log('设置开启后只挂载一个 Shadow DOM 悬浮球');
+  log('装好即开启：打开视频直接挂载一个 Shadow DOM 悬浮球，无需先打开开关');
 
   await page.locator('#play').click();
   await page.locator('#secondary').evaluate((video) => video.play());
@@ -284,16 +280,19 @@ try {
   await popup.goto(`chrome-extension://${run.extensionId}/popup.html`);
   await page.bringToFront();
   await popup.reload();
-  await popup.getByRole('switch').waitFor();
+  await popup.getByText('总设置 · 网站使用范围').waitFor();
   await popup.waitForTimeout(250);
   await popup.screenshot({ path: resolve('test-results/popup.png') });
-  assert.equal(await popup.getByRole('switch').getAttribute('aria-checked'), 'true');
-  await popup.getByRole('switch').click();
+  assert.equal(await popup.getByRole('switch').count(), 0);
+  log('弹出界面不再有学习助手总开关');
+  // 按网站关闭走「网站使用范围」：停用 YouTube 后悬浮球卸载且不改变视频播放状态，重新启用后恢复
+  const blocked = await popup.evaluate(() => chrome.runtime.sendMessage({ type: 'FLOWWORD_SCOPE_SITE', origin: 'https://www.youtube.com', enabled: false }));
+  assert.equal(blocked?.ok, true);
   await page.waitForFunction(() => !document.querySelector('flowword-ui'));
   assert.equal(await pauseState(), true);
-  log('弹出界面可关闭悬浮球，保持视频播放状态');
+  log('网站使用范围停用当前网站即卸载悬浮球，保持视频播放状态');
   await popup.close();
-  await enable(true);
+  await run.worker.evaluate(() => chrome.storage.local.remove('flowword.scope.v1'));
   await ball().waitFor();
 
   const storedPosition = await run.worker.evaluate(async () => (await chrome.storage.local.get('flowword.position.v1'))['flowword.position.v1']);

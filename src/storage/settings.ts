@@ -20,7 +20,8 @@ export function sanitizeSelection(value: unknown): import('../core/types').Selec
   const appearance = sanitizeAppearance({ fontSize: input.fontSize, panelTheme: input.theme });
   return { enabled: input.enabled !== false, autoTranslate: input.autoTranslate === true, fixedAutoTranslate: input.fixedAutoTranslate === true, hoverEnabled: input.hoverEnabled === true, hoverModifier: input.hoverModifier === 'shift' ? 'shift' as const : undefined, hoverPanel: sanitizeHoverPanel(input.hoverPanel), fontSize: appearance.fontSize, theme: appearance.panelTheme };
 }
-export const DEFAULT_SETTINGS: Settings = { enabled: false, selection: DEFAULT_SELECTION, position: { x: 1, y: 0.62 }, offset: 0, appearance: DEFAULT_APPEARANCE, onlineTranslation: false };
+// enabled 不再有界面开关：装好就开启，按网站关闭走「网站使用范围」；只有显式写入 false 才视为关闭（内部与测试用）
+export const DEFAULT_SETTINGS: Settings = { enabled: true, selection: DEFAULT_SELECTION, position: { x: 1, y: 0.62 }, offset: 0, appearance: DEFAULT_APPEARANCE, onlineTranslation: false };
 
 export function sanitizeAppearance(value: unknown): Appearance {
   const input = value && typeof value === 'object' ? value as Partial<Appearance> : {};
@@ -51,7 +52,7 @@ export function sanitizeOffset(value: unknown): number {
 export async function readSettings(): Promise<Settings> {
   const stored = await browser.storage.local.get(Object.values(STORAGE));
   return {
-    enabled: stored[STORAGE.enabled] === true,
+    enabled: stored[STORAGE.enabled] !== false,
     selection: sanitizeSelection(stored[STORAGE.selection]),
     position: sanitizePosition(stored[STORAGE.position]),
     offset: sanitizeOffset(stored[STORAGE.offset]),

@@ -69,7 +69,7 @@ try {
   if (-not $boot.ball.visible -or $boot.ball.width -le 0) { throw "悬浮球没有显示：$($boot.ball | ConvertTo-Json -Compress)" }
   $cases.Add('启动：主窗口、悬浮球、学习引擎')
 
-  # 导航重组：新功能页「视频字幕」「屏幕取词」、设置 5 分类与双向同步
+  # 导航重组：新功能页「视频字幕」「屏幕取词」、设置 6 分类与双向同步
   [void](Hook @{ type = 'open'; page = 'video' }); Start-Sleep -Milliseconds 500
   $null = Find $main '视频字幕全部选项' 10
   $null = Find $main '显示悬浮球' 10
@@ -100,8 +100,8 @@ try {
   if ($screenToggle2.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -ne $beforeState) { throw '从设置页改回后「屏幕取词」开关未反向同步' }
   [void](Hook @{ type = 'open'; page = 'wordbook' }); Start-Sleep -Milliseconds 400
   $null = Find $main '导出到 Anki / CSV' 10
-  'PASS 导航与设置：视频字幕/屏幕取词页、5 分类、单词本导出入口及开关双向同步'
-  $cases.Add('导航与设置：视频字幕/屏幕取词页、5 分类、单词本导出入口及开关双向同步')
+  'PASS 导航与设置：视频字幕/屏幕取词页、6 分类、单词本导出入口及开关双向同步'
+  $cases.Add('导航与设置：视频字幕/屏幕取词页、6 分类、单词本导出入口及开关双向同步')
 
   # OCR 版面切块引擎（FLOWWORD_OCR_LAYOUT）：编号标题、误认符号还原、缩进与代码行保留
   $layout = Hook @{ type = 'engine'; message = @{ type = 'FLOWWORD_OCR_LAYOUT'; lines = @(
