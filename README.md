@@ -1,165 +1,283 @@
+<div align="center">
+
+<img src="public/icons/128.png" alt="FloWord Logo" width="104" height="104" />
+
 # FloWord
 
-**停一下，看懂这一句**
+### 停一下，看懂这一句。真正把「看英文」变成「学英语」的 Windows 原生神器。
 
-FloWord 是 Chrome / Edge 英语阅读助手：看视频时一键暂停看译文，读网页时划词翻译，收藏词句与来源，随时回看和复习。
+**原生 WinUI 3 桌面端 × Chrome / Edge 扩展双端联动**  
+看视频一键暂停看懂整句 · 全系统 0.1 秒框选对照翻译 · 任意程序划词与悬停秒查 · 自动归档考点 + FSRS 科学复习
 
-当前源码：**0.10.2** · Chrome Manifest V3 · WXT + React + TypeScript
+<br />
 
-Windows 桌面版已改为原生 WinUI 3 应用（[windows/](windows/README.md)）：一个主窗口加左侧导航，首次启动有引导；按 Ctrl+Alt+F9 约 0.1 秒冻结屏幕框选，松手后截图飞入竖长翻译卡；悬浮球可拖动、吸边、悬停出菜单。翻译、单词本、复习沿用扩展的同一套逻辑。
+[![Download Latest](https://img.shields.io/badge/立即下载-FloWord%20v0.11.0-0F6CBD?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/fightingZane/Flowword/releases)
+&nbsp;
+[![WinUI 3](https://img.shields.io/badge/WinUI%203%20%2B%20.NET%2010-原生体验-0078D4?style=for-the-badge)](windows/README.md)
+&nbsp;
+[![Chrome / Edge](https://img.shields.io/badge/Chrome%20%2F%20Edge-MV3%20联动-2563EB?style=for-the-badge)](INSTALL.md)
+&nbsp;
+[![Offline Ready](https://img.shields.io/badge/离线可用-100%25%20本地优先-10B981?style=for-the-badge)](#为什么放心把英语学习交给-floword)
 
-[功能清单与开发区](FEATURE_LIST.md) · [功能手册](docs/FEATURES.md) · [安装与使用](INSTALL.md) · [开发说明](docs/DEVELOPMENT.md) · [文档导航](docs/README.md) · [更新记录](CHANGELOG.md)
+<br />
 
-## 0.10 视频、文字与图片学习
+[痛点与理念](#你是不是也受够了这些痛点) · [演示视频](#演示视频) · [六大王牌亮点](#六大王牌亮点) · [实机预览](#实机界面预览) · [三步上手](#三步极速上手) · [快捷键](#快捷键速查)
 
-文字学习支持鼠标悬浮查词、框选和粘贴翻译；视频新增循环精听、最近学习与断点；图片使用快捷键框选后在本机OCR，仅发送识别文字翻译。新增美音/英音、句子结构解析、每日复习入口与本地PDF文字阅读。设置网站列表和未选中按钮统一实际配色。
+<br />
 
-详见 [0.10 功能与修改说明](docs/changes/0.10.1.md)，需要Chrome/Edge 116及以上。
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/desktop-home-dark.png" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/desktop-home-light.png" />
+  <img src="docs/assets/desktop-home-dark.png" alt="FloWord 0.11.0 Windows 原生 WinUI 3 主界面" width="94%" />
+</picture>
 
-## 0.9.3 学习准确性与稳定性
+<sub>原生 WinUI 3 云母材质与深浅双主题（上图自动跟随你的 GitHub 深色 / 浅色外观切换）</sub>
 
-字幕文字、收藏与重听共用句子范围；已加载轨道按句末补全，页面字幕保留已观测边界。新增「认识 / 不认识」反馈，让推荐结合个人掌握情况。固定划词框跟随新选区，自动翻译由独立开关控制，升级后默认关闭。
+</div>
 
-普通网页、暂停视频和后台标签页降低采样频率，查词补充大词库性能基线。完整改动与验收边界见 [0.9.3 修改说明](docs/changes/0.9.3.md)。
+---
 
-## 0.9.2 更新（历史）
+## 你是不是也受够了这些痛点？
 
-总设置与外层面板同步实际配色。固定划词框只锁定位置，重新框选后自动更新原文与译文，保留位置和尺寸。
+- **看 YouTube、外语网课、英文电影时**：遇到一句没听懂，要么暂停切词典打断沉浸感，要么开了双语字幕一路刷完——**眼睛看懂了，大脑什么都没留下**。
+- **读英文文档、论文 PDF、代码注释或聊天截图时**：翻译软件只管浏览器不管桌面，截屏翻译慢半拍还把大段排版和代码糊成一团。
+- **查过无数次词，转头还是忘**：生词本里只有干巴巴的释义，根本想不起当初在哪见过这句话；想用 Anki 复习，手动制卡又嫌麻烦。
+- **不想被订阅制和套壳软件绑架**：为了划词、截屏、查词、背单词装四五个工具，有的按月收费，有的动辄吃掉几百兆内存还把截图传到云端。
 
-## 0.9.1 配置与划词框优化
+**FloWord 就是为了终结这种割裂而生的。**  
+一个轻量优雅的 **Windows 原生应用 + 浏览器扩展**，把 **「视频精听 → 全屏取词 → 语境收藏 → 科学复习」** 全部打通成一条丝滑闭环——**不打断你的任何节奏，在原处停一下，真正看懂并记住这一句。**
 
-配置标签跟随主题，未选中仍清晰；总设置铺满剩余空间。划词框支持拖动标题、右下角缩放、固定位置记忆，以及「⋯ → 恢复默认位置与大小」。完整能力见[功能手册](docs/FEATURES.md)。
+---
 
-## 0.9 网站范围与主动查词
+## 演示视频
 
-总设置支持一次启用所有普通网页、从打开的网站中逐个启停，并记住下次选择。视频学习配置保留；划词翻译独立配置字号、主题和“选中后自动翻译”（默认关闭）。
+> **演示视频即将上线** — 将在此处完整演示悬浮球一键暂停译句、0.1 秒屏幕框选段落对照、全局悬停查词与 FSRS 间隔复习流程。
+<!--
+补充视频时，直接在 GitHub 网页编辑器拖入 MP4 替换上方提示即可自动渲染播放器：
+https://github.com/user-attachments/assets/你的视频ID
+-->
 
-在快捷词本或完整词本打开查词，输入单词/词组并点击查找，即可获取释义、AI双语例句，并查找自己收藏中包含相同词组的真实原句。模型失败也保留本地原句结果。详见[改动说明](docs/changes/0.9.md)。
+---
 
-## 0.8 多种翻译接入
+## 六大王牌亮点
 
-同一个悬浮设置框支持 Chat Completions、Responses 和本机 Codex CLI。CLI 通过项目内桥接复用本机 ChatGPT 登录，不需要 API Key；需单独启动桥接并导入连接文件，自动预译关闭。CLI 首次调用可能较慢，视频追求低延迟时建议使用云端 API。详见[安装说明](INSTALL.md)与[改动说明](docs/changes/0.8.md)。
+### 1. 一颗悬浮球，既是视频播放键，也是你的私人英语外教
+常驻屏幕边缘、点击绝不抢焦点，全屏看视频也能随时点：
+- **播放中点一下**：立刻暂停视频，精准抓取**完整的一整句**（告别截断半句），原句直接附带**行间中文旁注**，自动提炼专业术语、地道搭配和短语动词，还能一键拆解长难句主干。
+- **暂停时点一下**：直接充当播放键恢复观看；前台没有视频时，点一下自动进入屏幕框选翻译，一颗球搞定高频操作。
+- **精听训练一气呵成**：支持从句首到句尾**精准重读本句**、**0.5×–1.25× 循环精听**、上下邻句按需展开中文、播放字幕实时跟随。
 
-## 0.7 新版界面与网页划词
+### 2. 独创「四档字幕引擎」，能读真字幕绝不靠猜
+很多视频学习工具只能死磕单一网站或全靠截屏 OCR 碰运气，FloWord 按优先级自动切换四档来源：
+1. **浏览器扩展直连**：Chrome / Edge 装好自动通过 Native Messaging 握手，YouTube 与 HTML5 原生英文字幕一字不差。
+2. **本地播放器真字幕直读**：自动匹配同目录 `.srt / .vtt / .ass / .ssa`（双语字幕自动去中文、去样式标签）及 **MKV / MP4 内嵌文字轨道**，支持 **mpv、PotPlayer、VLC、MPC-HC/BE**，精准同步进度、支持句级重读与整体偏移记忆。
+3. **无字幕听写模式**：遇到没字幕的英文直播录屏、播客或网课？一键开启 **Windows 实时辅助字幕**，边听边停边学。
+4. **画面 OCR 兜底**：上述都不可用时自动定位字幕区识别，支持按程序框选记住字幕位置。
 
-Windows 11 原生风格阅读卡片、紧凑词本与单卡复习。已授权普通网页上选中不超过1500字符的英文后出现工具条，点击翻译才发送所选文本及必要短语境；支持固定、拖动、收藏与来源回跳。密码框、输入区、编辑器和插件自身的选区不参与。
+### 3. 全系统 0.1 秒极速框选 OCR，大段长文保版面、代码不乱翻
+在 Windows 上任何角落遇到英文——软件界面、报错日志、PDF 扫描图、聊天记录、游戏画面：
+- **`Ctrl+Alt+F9` 约 0.1 秒冻结屏幕**：原生 GDI 直接取屏 + 像素放大镜，松手瞬间选区沿弧线飞入亚克力结果卡，可同时钉住多张对比阅读。
+- **懂排版的 OCR 切块引擎**：Windows 自带 OCR + 随包 Tesseract 双引擎复核；自动识别**标题、多级缩进列表与代码行**，代码与文件路径**原样保留绝不瞎翻**。
+- **长文段落中英对照**：大段文字自动按 2–3 句分组，原文下方紧跟译文，支持 **「对照 / 仅原文 / 仅译文」** 一键切换，还能**一键复制双语对照**或按组收藏。
+- **剪贴板翻译 & 静默取字**：`Ctrl+Alt+F10` 秒译剪贴板里的英文或截图；`Ctrl+Alt+F11` 框选后静默提取纯文本到剪贴板。
 
-网页收藏使用明确的网页来源，不保存虚构视频时间；可按来源搜索、导出并进入本地复习。数据库升级v3、备份v4，兼容导入v1–v3；升级前请从0.6.1导出备份，旧版本不能直接打开升级后的数据库。
+### 4. 全局划词 + 鼠标悬停秒查：任何软件里，停一下就有答案
+- **全系统全局划词**：不只限于浏览器！在文档、编辑器、PDF、聊天软件里拖选或双击英文即出工具条，自动带句内语境翻译并标出重点表达，还支持按程序单独停用。
+- **鼠标悬停离线秒查**：内置 **57,806 词条 ECDICT 词典**，鼠标停在单词上（哪怕是图片或视频画面里的字！）直接弹出音标、释义、美音/英音朗读——更惊艳的是，**如果这个词你以前收藏过，它会当场翻出你当时遇到的真实原句**，瞬间唤醒记忆！
+- **内置本地 PDF 阅读器 & 学习浏览器**：打开英文论文直接选文精读，PDF 全程留在本地，不上传任何文件。
 
-## 0.6.1 更新
+### 5. 自动考点归类 + FSRS 科学复习 + Anki 无缝导出
+看懂只是第一步，FloWord 帮你毫不费力把「偶遇的生词」变成「长期记忆」：
+- **真语境多来源归档**：每个收藏自动记住出处（视频精准时间戳 / 网页原文 / 桌面程序与进度），点击**「回到原文」**一秒直达当时的语境。
+- **智能考点推荐**：收藏时基于词典考纲与句型规则自动推荐分类——**四级 / 六级 / 考研 / 雅思 / 托福**、**短语动词 / 固定搭配 / 词义辨析 / 听力理解 / 写作表达**、**强调句 / 倒装句 / 虚拟语气 / 从句**，无需手工整理。
+- **内置 FSRS 间隔复习**：采用新一代 FSRS 记忆算法（`空格` 揭晓答案，`1 重来 / 2 困难 / 3 良好 / 4 简单`），结合原句语境复习，**纯本地运行、零 API 消耗**。
+- **一键导出 Anki & CSV**：原生对接本机 **AnkiConnect**（支持字段映射、去重与语境截图小图），也支持 CSV 与 JSON 完整备份。
 
-清理词本侧栏说明小字，封面开关收进分类与排序；完整和悬浮词本均支持搜索视频标题与多个关键词。网页划词翻译在0.7接入，设计依据见[方案](docs/plans/web-selection-translation.md)。
+### 6. 原生 WinUI 3 颜值天花板 · 模型自由 · 100% 本地优先
+- **真·原生桌面体验**：WinUI 3 + .NET 10 打造，Mica 云母主窗口 + 亚克力浮动卡 + 细腻微动效，深浅主题实时切换，绝非笨重 Electron 套壳。
+- **离线即刻可用，翻译后端完全由你选**：
+  - 零配置直接用：离线词典、本机 OCR、本地 PDF、单词本与 FSRS 复习全部离线就绪。
+  - **自带云端 API（BYOK）**：支持 **DeepSeek / OpenAI** 一键预设与任意兼容接口（Chat Completions & Responses 双协议），DeepSeek 官方域自动关闭思考模式极速响应。
+  - **免 API Key 接入本机 Codex CLI**：通过本地回环桥接直接复用你已登录的 ChatGPT 订阅。
+  - **免费参考机译**：内置 MyMemory，零成本随时尝鲜。
+- **应用内静默自动更新**：直接从 GitHub Releases 检查并更新（SHA-256 校验 + 逐文件复核 + 失败自动回滚），桌面端与扩展持续同步进化。
 
-## 0.6 新增
+---
 
-可见视频自动加载封面；词卡显示来源与时间，支持列表/卡片、分页搜索、批量分类、删除撤销和按视频导出。新增学习状态及每日轻量复习，先看英文与原句，再揭晓中文并评分；复习及来源重听不请求模型。
+## 为什么不用拼凑四五个软件？
 
-翻译支持分项重试、共享请求取消及缓存异常降级。词条与视频归档在同一事务保存，完整备份升级到 v3，兼容导入 v1/v2。升级前请导出旧备份，迁移后如回退旧扩展，旧库不会包含新版本新增数据。
+| 日常学习场景 | 传统拼凑方案 | **FloWord 一站搞定** |
+| :--- | :--- | :--- |
+| 看 YouTube / 本地视频学英语 | 装字幕插件 + 手动暂停查词典 | **悬浮球一键暂停取整句** + 行间旁注 + 精准重读与循环精听 |
+| 读 PDF / IDE / 任意桌面软件英文 | 截屏工具 + OCR + 网页翻译来回切 | **0.1 秒全局框选** + 保留版面段落对照 + 全局划词与悬停秒查 |
+| 查过的词二次遇到 | 查完就忘，当成全新生词重查 | 悬停 / 查词时**自动召回你收藏过的真实原句**，立刻唤起记忆 |
+| 整理词本与复习 | 手动建分类、复制例句、手工导 Anki | **自动推荐考点标签** + 原句时间戳归档 + **内置 FSRS** & 一键 Anki |
+| 费用与隐私 | 多款会员订阅、数据锁在厂商云端 | **软件本身完全免费、无账号绑定、100% 本地存储、模型自由自带** |
 
-## 可以做什么
+---
 
-| 功能 | 操作与效果 |
-| --- | --- |
-| 暂停与恢复 | 左键点击球暂停并捕获字幕，再次点击继续播放并关框 |
-| 整句翻译与表达解释 | 整句和表达并行准备，成功结果先显示，专业词、搭配和地道表达优先 |
-| 上下文阅读 | 小号英文上文与下文放在当前句两侧，点击邻句展开中文 |
-| 句子重听与字幕跟随 | 重听当前字幕范围，或播放中跟随字幕更新面板 |
-| 语境收藏 | 收藏单词、词组、整句，保留视频时间或网页原文、来源和当时释义 |
-| 快捷词本与完整档案 | 悬浮框内搜索最近收藏，完整词本支持视频/网页来源筛选、分类、标签及备份 |
-| 自定义外观 | 默认深色，支持多主题、字号、独立框尺寸、球颜色与自由定位 |
-| 框内模型设置 | 默认预填 DeepSeek，可修改兼容接口；配置时保留已有密钥 |
+## 实机界面预览
 
-默认快捷键：`Alt+Shift+K` 暂停/恢复，`Alt+Shift+J` 重听当前字幕，可在浏览器扩展快捷键页面改绑。
+> 以下均为 FloWord 0.11.0 本地演示环境实机截图。
 
-## 界面预览
+### 视频字幕学习：行间旁注、重点表达与四档字幕中控
 
-以下截图使用本地自编字幕和演示收藏，不代表真实网站兼容性或模型准确率测试。
+<p align="center">
+  <img src="docs/assets/translation-panel.png" alt="FloWord 视频字幕学习面板：行间旁注、表达卡与循环精听" width="92%" />
+</p>
 
-### 字幕学习面板
+<p align="center">
+  <img src="docs/assets/desktop-video-page.png" alt="FloWord 原生 Windows 视频字幕页：四档字幕来源与听写模式" width="92%" />
+</p>
 
-![FloWord 字幕学习面板](docs/assets/translation-panel.png)
+### 屏幕任意英文：原生浮动翻译卡、离线悬停召回原句 & 网页划词
 
-### 词本与来源档案
+<table>
+  <tr>
+    <td width="56%" align="center">
+      <img src="docs/assets/desktop-selection-card.png" alt="FloWord 原生浮动划词翻译卡" width="100%" /><br />
+      <sub><b>原生浮动翻译卡</b>：原句旁注、地道译文、重点表达拆解与句子结构</sub>
+    </td>
+    <td width="44%" align="center" valign="middle">
+      <img src="docs/assets/desktop-hover-popup.png" alt="FloWord 离线悬停查词卡与个人收藏原句" width="92%" /><br />
+      <sub><b>全局悬停秒查</b>：57,806 离线词典 + 自动召回个人收藏原句</sub>
+    </td>
+  </tr>
+</table>
 
-![FloWord 来源档案和单词本](docs/assets/wordbook.png)
+<p align="center">
+  <img src="docs/assets/desktop-screen-page.png" alt="FloWord 屏幕取词页：框选、剪贴板、静默识别与全局划词" width="92%" />
+</p>
 
-### 网页划词
+<p align="center">
+  <img src="docs/assets/web-selection.png" alt="FloWord Chrome / Edge 扩展网页划词翻译" width="92%" />
+</p>
 
-![FloWord 网页划词，使用自编测试内容和模拟译文](docs/assets/web-selection.png)
+### 查词、多来源单词本与 FSRS 间隔复习
 
-## 从源码运行
+<p align="center">
+  <img src="docs/assets/desktop-lookup.png" alt="FloWord 查词与翻译：离线词典 + 收藏原句 + AI 双语例句" width="92%" />
+</p>
 
-需要满足 `package.json` 中的 Node.js 版本要求，推荐 Node.js 24。以下命令在项目根目录执行。
+<p align="center">
+  <img src="docs/assets/desktop-wordbook.png" alt="FloWord 多来源单词本与 Anki / CSV 导出" width="92%" />
+</p>
+
+<p align="center">
+  <img src="docs/assets/desktop-review.png" alt="FloWord FSRS 四级间隔复习界面" width="92%" />
+</p>
+
+<details>
+<summary><b>更多界面：扩展完整单词本 & 分类设置 / 应用内自动更新</b></summary>
+<br />
+<p align="center">
+  <img src="docs/assets/wordbook.png" alt="FloWord 扩展端完整单词本" width="90%" />
+</p>
+<p align="center">
+  <img src="docs/assets/desktop-settings-update.png" alt="FloWord 分类设置中心与 GitHub Releases 应用内自动更新" width="90%" />
+</p>
+</details>
+
+---
+
+## 三步极速上手
+
+### 1. 下载 Windows 原生桌面版（推荐）
+
+前往 **[GitHub Releases](https://github.com/fightingZane/Flowword/releases)** 下载最新 `FloWord-<版本>-win-x64.zip`，解压后直接运行 **`FlowWord.exe`** 即可使用！
+
+> **系统要求**：Windows 10（19041+）/ Windows 11 x64，需已安装 [.NET 10 桌面运行时](https://dotnet.microsoft.com/download/dotnet/10.0) 与 Windows App Runtime 1.8（Windows 11 通常自带）。
+
+### 2. 一键联动 Chrome / Edge 浏览器扩展（可选，强烈推荐）
+
+首次启动桌面版时，点击引导中的 **「安装浏览器扩展」**（或加载构建目录 `.output/chrome-mv3`）：
+1. 在 `chrome://extensions` 或 `edge://extensions` 开启 **开发者模式**；
+2. 点击 **「加载已解压的扩展程序」** 并粘贴路径，装好即开启；
+3. 桌面版与扩展自动握手连接，**无需手动改端口或配开关**。
+
+> 详细安装与升级说明可查阅 [INSTALL.md](INSTALL.md)。
+
+### 3. 按需开启联网翻译
+
+- **不配任何模型**也能立刻离线查词、本机 OCR、读 PDF、整理词本与 FSRS 复习。
+- 需要整句翻译、重点表达旁注与句子结构分析时，进入 **「设置 → 翻译服务」** 开启联网，选择你喜欢的方式：
+  - **云端模型 API**：一键填入 DeepSeek / OpenAI 预设，或使用任意 OpenAI 兼容接口（Chat Completions / Responses）；
+  - **本机 Codex CLI**：免 API Key，直接复用本机已登录的 ChatGPT 订阅；
+  - **MyMemory**：免费整句参考翻译。
+
+---
+
+## 快捷键速查
+
+| 使用场景 | 默认快捷键 | 作用 |
+| :--- | :--- | :--- |
+| **屏幕框选翻译** | `Ctrl + Alt + F9` | 0.1 秒冻结屏幕，拖动框选英文，松手即出对照译文卡 |
+| **视频暂停 / 续播** | `Ctrl + Alt + F8` | 播放中暂停并翻译当前整句；已暂停时直接恢复播放 |
+| **精准重听本句** | `Ctrl + Alt + F7` | 从句首重播当前这一句 |
+| **翻译剪贴板** | `Ctrl + Alt + F10` | 翻译剪贴板里的英文文字或截图 |
+| **静默 OCR 复制** | `Ctrl + Alt + F11` | 框选后静默提取英文并复制到剪贴板 |
+| **浏览器扩展内** | `Alt + Shift + K` / `J` / `I` | 暂停译句 / 重听本句 / 网页图片框选识别 |
+| **FSRS 复习** | `Space` / `1` `2` `3` `4` | 揭晓答案 / 评分（重来、困难、良好、简单） |
+
+> 所有桌面全局快捷键均可在 **「设置 → 快捷键」** 中直接按键录制修改，浏览器快捷键可在 `chrome://extensions/shortcuts` 自定义。
+
+---
+
+## 为什么放心把英语学习交给 FloWord？
+
+- **数据完全归你所有**：没有云端账户、没有强制登录；全部词本、来源语境与复习记录保存在本机，支持一键导出 / 导入 **JSON 完整备份**。
+- **隐私零妥协**：联网翻译默认关闭；截图、视频画面、PDF 与听写音频**永不上传**；翻译时仅发送必要短句，不上传来源网址与整页正文；API Key 隔离存储，永不写入导出备份。
+- **绝不监听键盘**：全局划词与悬浮查词仅响应鼠标动作，自动跳过密码框、输入区、编辑器与终端，模拟复制前完整备份并即时恢复剪贴板。
+- **安全可靠的应用内更新**：只访问 GitHub 官方发布页，安装包经大小与 **SHA-256** 校验及逐文件核验，安装前自动备份、失败自动回滚。
+
+---
+
+<details>
+<summary><b>🛠️ 开发者指南：从源码构建、测试与目录说明</b></summary>
+
+<br />
+
+需要 **Node.js 24**；构建原生 Windows 版另需 **.NET 10 SDK** 与 Windows 10/11 x64 环境。
 
 ```powershell
-npm ci                # 按锁定版本安装依赖
-npm run build         # 生成生产扩展
+# 安装锁定依赖
+npm ci
+
+# 构建 Chrome / Edge 扩展（输出到 .output/chrome-mv3）
+npm run build
+npm run zip
+
+# 构建并发布原生 Windows 版（输出到 windows/publish/FlowWord.exe）
+npm run native:publish
+
+# 打包 GitHub Releases 更新资产（输出到 release/native/）
+npm run native:release
 ```
 
-在 `chrome://extensions` 或 `edge://extensions` 开启开发者模式，选择“加载已解压的扩展程序”，加载 **`.output/chrome-mv3`**。
-
-打开有英文字幕的受支持视频页，在工具栏 FloWord 中开启悬浮球。其他网站需要先在工具栏中为当前站点单独授权并刷新。详细配置见 [安装说明](INSTALL.md)。
-
-已安装用户应在**原加载路径**重新加载，避免因扩展 ID 改变而看不到原有数据。更换路径前先导出词本备份。
-
-## 翻译配置与数据
-
-- 右键悬浮球 → 模型设置，在原框内填写接口、模型和 API Key，授权并保存
-- 默认预填 DeepSeek，联网初始关闭；已有服务选择保留，不自动切换供应商
-- 视频云端收到当前字幕及最多两句邻近字幕；网页翻译只发选区与最多一条短语境，均不上传来源网址；费用和数据处理由供应商决定
-- MyMemory 是可主动选择的整句参考服务，不提供模型语境分析
-- 密钥保存在扩展来源的 IndexedDB，不写入源码、`storage.local` 或词本备份，不回填到输入框
-- 视频学习档案、收藏和设置保存在本机；通过 JSON 导出/导入备份词本
-- 自动封面取决于来源图片是否可用；轻量复习使用本地收藏，评分不调用模型
-
-请勿把 API Key、个人词本备份或浏览器资料提交到仓库。源码使用浏览器设置配置密钥，不需要 `.env`。
-
-## 速度与兼容边界
-
-可选播放预译和词组预解析，两类结果均有持久缓存。首次请求、新字幕、跳转、预算用尽或网络异常仍可能等待，不保证零延迟。
-
-YouTube 主要适配普通 `watch` 页面；其他网站主要支持顶层可见 HTML5 主视频和已启用的英文原生字幕。自绘播放器字幕、跨域 iframe、无字幕视频需要专门适配。YouTube 直播、Shorts 和系统播放器不在当前支持范围内。
-
-原生字幕重听按 `cue.end` 结束；页面 DOM 字幕通过实际字幕转换判断，自动字幕无标点时不能保证完整语义句末。模型译文也仍需核对。
-
-## 开发、测试与打包
+常用验证命令：
 
 ```powershell
-npm run dev               # 启动开发构建
-npm run typecheck         # 检查类型
-npm test                  # 运行单元测试
-npm run browser:install   # 首次准备项目内测试浏览器
-npm run verify            # 类型、单测、生产构建和浏览器回归
-npm run zip               # 生成 .output 下的扩展 ZIP
+npm run verify:quick      # 类型检查 + 单元测试 + CLI 桥接测试 + 扩展构建
+npm run check:brand       # 品牌文案统一检查
+npm run verify            # 完整扩展回归（首次需先运行 npm run browser:install）
+npm run native:test       # 原生 Windows 端到端与应用内更新回归
+npm run native:test:ui    # 深浅主题 × 宽窄窗口自动化截图矩阵
 ```
 
-当前版本的实际执行数量与历史回归分开记录，详见 [测试报告](TEST_REPORT.md)。浏览器验证使用隔离资料、自编字幕和模拟模型响应，不代表真实网站兼容性、真实模型质量或延迟验收。0.6.1 与 0.9.2 已保留 GitHub 标签。
+核心目录：
+- `windows/` — 原生 WinUI 3（.NET 10）桌面主程序、悬浮球、框选 OCR、四档字幕与更新器（详见 [windows/README.md](windows/README.md)）
+- `entrypoints/` & `src/` — Chrome MV3 扩展与两端共享的翻译调度、OCR 版面切块、考点推荐、词本归档与 FSRS 复习引擎
+- `vendor/ecdict/` — 随包 57,806 词条离线英汉词典数据
+- `docs/` — 详细功能手册（[docs/FEATURES.md](docs/FEATURES.md)）、架构与开发文档（[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)）
 
-`npm run package` 用于维护者整理本机发布目录，并复制验证证据；缺失的历史证据会在 evidence-manifest.json 中明确标记，不冒充当前通过记录。普通源码安装使用 `build`，ZIP 分发使用 `zip`。
+</details>
 
-## 目录结构
+---
 
-```text
-entrypoints/      扩展后台、视频内容脚本和页面入口
-src/
-  adapters/       视频与字幕适配
-  core/           字幕整理、交互和重听控制
-  services/       翻译请求、缓存调度和预译
-  storage/        本地设置、词本和视频归档
-  ui/             悬浮界面与复用组件
-public/           图标等静态资源
-tests/            单元测试及本地测试夹具
-scripts/          浏览器回归、构建辅助与打包脚本
-docs/             开发文档、审查结果和历史修改说明
-INSTALL.md        安装与升级说明
-TEST_REPORT.md    发布验证与未覆盖范围
-CHANGELOG.md      版本更新记录
-```
+<div align="center">
 
-`node_modules`、`.cache`、`.wxt`、`.output`、`test-results` 和 `release` 是本机依赖或生成目录，已从 Git 排除。ZIP 可通过 GitHub Releases 单独分发。
+**如果你喜欢 FloWord，欢迎点一颗 ⭐ Star 支持项目持续进化！**
 
-## 下一步
+[下载最新版 FloWord](https://github.com/fightingZane/Flowword/releases) · [功能手册](docs/FEATURES.md) · [安装与配置](INSTALL.md) · [原生 Windows 版说明](windows/README.md)
 
-0.10.2 已完成扩展离线词典悬浮查词、本地图片 OCR、本地 PDF 阅读与 Windows 桌面预览版主链路迁移。后续重点是真实云模型延迟与质量验收、桌面端实机多显示器/系统按键/语音输出验收，以及归档库大规模词本索引优化；桌面逐项进度见 [桌面迁移记录](docs/design/desktop-migration-status.md)，最新验证范围见 [测试报告](TEST_REPORT.md)。
-
-仓库尚未指定开源许可证。
+</div>
