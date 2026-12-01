@@ -109,24 +109,29 @@ internal sealed class ResultCard : Window
         return canvas;
     }
 
-    // Recognize 用 Windows OCR 识别本卡图片并交给共用引擎按版面切块；没装英文识别器时再用随包英文识别（Tesseract）复核，
+    // Recognize 用 Windows OCR 识别本卡图片并交给共用引擎按版面切块；没装英文识别器时并行启动随包复核，
     // 哪个结果里词典能认出的英文单词更多就用哪个；联网时等复核结束再翻译，避免同一段文字请求两次
     public async Task Recognize()
     {
         OcrLayoutResult? chosen = null;
         try
         {
-            var result = await OcrService.RecognizeStructured(pixels, pixelWidth, pixelHeight);
+            var hasEnglish = OcrService.HasEnglish;
+            var windows = OcrService.RecognizeStructured(pixels, pixelWidth, pixelHeight);
+            var english = hasEnglish ? null : OcrService.StartEnglishReview(pixels, pixelWidth, pixelHeight);
+            var result = await windows;
             var text = result?.Text.Trim() ?? "";
             var usable = !string.IsNullOrWhiteSpace(text) && System.Text.RegularExpressions.Regex.IsMatch(text, "[A-Za-z]{2}");
             if (usable && result is not null) { chosen = result; view.SetLayout(chosen, false); }
-            if (!usable || !OcrService.HasEnglish)
+            if (!usable || !hasEnglish)
             {
-                var english = OcrService.TesseractStructured(pixels, pixelWidth, pixelHeight);
-                if (await Task.WhenAny(english, Task.Delay(6000)) == english && english.Result is { Text.Length: > 0 } candidate)
+                english ??= OcrService.StartEnglishReview(pixels, pixelWidth, pixelHeight);
+                if (await Task.WhenAny(english, Task.Delay(6000)) == english && await english is { Text.Length: > 0 } candidate)
                 {
-                    App.Trace($"ocr compare windows={OcrService.Score(text):0.00} tesseract={OcrService.Score(candidate.Text):0.00}");
-                    if ((!usable || OcrService.Score(candidate.Text) > OcrService.Score(text) + 0.04) && !view.Editing) chosen = candidate;
+                    var firstScore = OcrService.Score(text);
+                    var candidateScore = OcrService.Score(candidate.Text);
+                    App.Trace($"ocr compare windows={firstScore:0.00} tesseract={candidateScore:0.00}");
+                    if ((!usable || candidateScore > firstScore + 0.04) && !view.Editing) chosen = candidate;
                 }
             }
             var finalText = chosen?.Text.Trim() ?? "";
@@ -134,8 +139,8 @@ internal sealed class ResultCard : Window
             if (view.Source is { } source && finalText.Length > 0) _ = source.Record(finalText);
             if (!view.Editing)
             {
-                if (chosen is not null && finalText.Length > 0) view.SetLayout(chosen, false);
-                else view.SetEmpty("");
+                if (chosen is null || finalText.Length == 0) view.SetEmpty("");
+                else if (!ReferenceEquals(chosen, result)) view.SetLayout(chosen, false);
             }
         }
         catch (Exception failure) { if (chosen is null) view.SetEmpty("识别失败：" + failure.Message); }

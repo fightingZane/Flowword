@@ -61,11 +61,26 @@ internal static class TestHooks
         {
             case "capture-rect":
                 return await App.Capture.TestCapture((int)command["x"]!, (int)command["y"]!, (int)command["width"]!, (int)command["height"]!);
+            case "capture-fixture":
+            {
+                var fixture = await Load(command["image"]!.ToString());
+                var (bounds, _, scale) = Win32.CursorMonitor();
+                const int margin = 50;
+                if (fixture.Width + margin > bounds.Width || fixture.Height + margin > bounds.Height)
+                    throw new InvalidOperationException("测试图片超过显示器尺寸");
+                var pixels = new byte[checked(bounds.Width * bounds.Height * 4)];
+                for (var y = 0; y < fixture.Height; y++)
+                    Buffer.BlockCopy(fixture.Pixels, y * fixture.Width * 4, pixels, ((y + margin) * bounds.Width + margin) * 4, fixture.Width * 4);
+                var shot = new ScreenShot(pixels, bounds.Width, bounds.Height, bounds, scale);
+                return await App.Capture.TestCapture(bounds.Left + margin, bounds.Top + margin, fixture.Width, fixture.Height, shot);
+            }
             case "capture-layout":
                 return await App.Capture.TestLayout((int)command["x"]!, (int)command["y"]!);
             case "result-pin-close": return new JsonObject { ["ok"] = UI.ResultCard.TestPinAndClose() };
             case "engine":
                 return await App.Engine.Send((JsonObject)command["message"]!.DeepClone());
+            case "translation-replay":
+                return await TranslationReplay(command["mode"]?.ToString() ?? "codex-cli", (bool?)command["blocks"] == true, (bool?)command["cancel"] == true);
             case "open":
                 App.Shell?.Open(command["page"]?.ToString() ?? "home", command["parameter"]?.ToString());
                 await Task.Delay(300); return new JsonObject { ["ok"] = true };
@@ -349,5 +364,70 @@ internal static class TestHooks
             }
             default: return new JsonObject { ["ok"] = false, ["error"] = "未知测试命令" };
         }
+    }
+
+    // TranslationReplay 通过真实卡片提交单句或分块翻译，使用固定答复记录发起顺序、首屏和撤销请求
+    private static async Task<JsonObject> TranslationReplay(string mode, bool blocks, bool cancel)
+    {
+        const string setting = "flowword.onlineTranslation.v1";
+        const string meaning = "这是一条测试译文";
+        var previous = App.Settings.Get(setting);
+        await App.Settings.Set(setting, true);
+        try
+        {
+            var calls = new List<string>();
+            var translation = new TaskCompletionSource<JsonObject>(TaskCreationOptions.RunContinuationsAsynchronously);
+            JsonArray? units = null;
+            var translationId = "";
+            var cancelId = "";
+            var atContext = "";
+            UI.SentenceView? view = null;
+            view = new UI.SentenceView(message =>
+            {
+                var type = message["type"]!.ToString();
+                calls.Add(type);
+                switch (type)
+                {
+                    case "FLOWWORD_PROVIDER_PUBLIC":
+                        return Task.FromResult(new JsonObject { ["ok"] = true, ["mode"] = mode });
+                    case "FLOWWORD_CONTEXT":
+                        atContext = view!.Translation;
+                        return Task.FromResult(new JsonObject { ["ok"] = true, ["expressions"] = new JsonArray() });
+                    case "FLOWWORD_TRANSLATE":
+                    case "FLOWWORD_TRANSLATE_BLOCKS":
+                        translationId = message["requestId"]?.ToString() ?? "";
+                        units = message["units"] as JsonArray;
+                        return translation.Task;
+                    case "FLOWWORD_CANCEL":
+                        cancelId = message["requestId"]?.ToString() ?? "";
+                        return Task.FromResult(new JsonObject { ["ok"] = true, ["cancelled"] = true });
+                    default:
+                        throw new InvalidOperationException(type);
+                }
+            });
+            const string sentence = "This is a fixture.";
+            if (blocks)
+                view.SetLayout(new OcrLayoutResult(sentence + "\nAnother line.", [
+                    new OcrUnit("u1", "b1", "paragraph", sentence, null, 0, true),
+                    new OcrUnit("u2", "b2", "paragraph", "Another line.", null, 0, true)
+                ], "bilingual"), false);
+            else view.SetText(sentence, false);
+            var flight = view.Translate();
+            var before = calls.ToArray();
+            if (cancel) view.Cancel();
+            var reply = new JsonObject { ["ok"] = true, ["translation"] = meaning };
+            if (blocks && units is not null)
+                reply["translations"] = new JsonObject(units.Select(unit => KeyValuePair.Create<string, JsonNode?>(unit!["id"]!.ToString(), JsonValue.Create(meaning))));
+            translation.SetResult(reply);
+            await flight;
+            return new JsonObject
+            {
+                ["ok"] = true, ["before"] = new JsonArray(before.Select(type => (JsonNode?)JsonValue.Create(type)).ToArray()),
+                ["calls"] = new JsonArray(calls.Select(type => (JsonNode?)JsonValue.Create(type)).ToArray()),
+                ["atContext"] = atContext, ["translation"] = view.Translation,
+                ["cancelledTranslation"] = translationId.Length > 0 && translationId == cancelId,
+            };
+        }
+        finally { await App.Settings.Set(setting, previous); }
     }
 }

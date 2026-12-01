@@ -80,11 +80,11 @@ internal sealed class CaptureController
     }
 
     // TestCapture 自动化测试用：截取 x、y、width、height（物理像素）所在屏幕，直接按该矩形完成框选，等结果卡识别完成后返回耗时与识别文字
-    public async Task<System.Text.Json.Nodes.JsonObject> TestCapture(int x, int y, int width, int height)
+    public async Task<System.Text.Json.Nodes.JsonObject> TestCapture(int x, int y, int width, int height, ScreenShot? fixture = null)
     {
         var watch = Stopwatch.StartNew();
         var (bounds, _, scale) = Win32.MonitorAt(new Win32.POINT { X = x + width / 2, Y = y + height / 2 });
-        var shot = ScreenCapture.CaptureMonitor(bounds, scale); var grabbed = watch.ElapsedMilliseconds;
+        var shot = fixture ?? ScreenCapture.CaptureMonitor(bounds, scale); var grabbed = watch.ElapsedMilliseconds;
         Ensure(); await overlay.Present(shot, false); var shown = watch.ElapsedMilliseconds;
         var geometry = overlay.TestGeometry();
         var card = await overlay.FinishPhysical(x - bounds.Left, y - bounds.Top, width, height); var handed = watch.ElapsedMilliseconds;

@@ -16,17 +16,26 @@ it('validates bounded lookup text and rejects foreign senders', async () => {
   expect(() => lookup.normalizeLookupText('x'.repeat(121))).toThrow();
   expect(await lookup.handleLookupLocalMessage({ type: 'FLOWWORD_LOOKUP_LOCAL', text: 'charge' }, { id: 'foreign', url: 'https://example.test' })).toMatchObject({ ok: false });
 });
-it('scans all archived captures, excludes orphan captures and caps returned rows at twenty', async () => {
+it('preserves capture order across batches, excludes orphans and counts each linked sentence once', async () => {
   const db = await archive.canonicalDatabase();
+  const expectedIds: string[] = [];
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(['captures', 'occurrences'], 'readwrite');
-    for (let index = 0; index < 26; index++) {
-      tx.objectStore('captures').put({ id: `c${index}`, sentence: `Please charge device ${index}.`, url: 'https://example.test/article', source: { kind: 'web' } });
-      if (index < 25) tx.objectStore('occurrences').put({ id: `o${index}`, captureId: `c${index}`, entryId: 'word:device', translation: '设备' });
+    const captures = tx.objectStore('captures');
+    const occurrences = tx.objectStore('occurrences');
+    for (let index = 520; index >= 0; index--) {
+      const id = `c${String(index).padStart(3, '0')}`;
+      const sentence = index % 16 === 0 ? `Please charge device ${index}.` : `A stand-alone device ${index}.`;
+      captures.put({ id, sentence, url: 'https://example.test/article', source: { kind: 'web' } });
+      if (index % 16 !== 0 || index === 256) continue;
+      expectedIds.unshift(id);
+      occurrences.put({ id: `o${index}`, captureId: id, entryId: 'word:device', translation: '设备' });
+      occurrences.put({ id: `p${index}`, captureId: id, entryId: 'word:charge', translation: '充电' });
     }
     tx.oncomplete = () => resolve(); tx.onabort = () => reject(tx.error);
   });
   const result = await lookup.searchSavedSentences('charge');
-  expect(result.total).toBe(25); expect(result.matches).toHaveLength(20);
+  expect(result.total).toBe(expectedIds.length);
+  expect(result.matches.map(capture => capture.id)).toEqual(expectedIds.slice(0, 20));
   expect(result.matches.every((capture) => capture.source?.kind === 'web' && capture.time === undefined)).toBe(true);
 });

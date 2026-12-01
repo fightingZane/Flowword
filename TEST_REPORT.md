@@ -1,3 +1,17 @@
+# FloWord 0.11.0 核心交互性能回归（2026-12-01）
+
+| 路径 | 优化前中位耗时 | 优化后中位耗时 | 回放口径 |
+| --- | ---: | ---: | --- |
+| 收藏原句查询，5 万条 | 6,163 ms | 355 ms | 独立 IndexedDB 测试资料，完整响应一致 |
+| 窗口视频字幕识别 | 375 ms | 135 ms | 固定截图，热态 7 次，文字、位置、识别方式与诊断结果一致 |
+| 全屏视频字幕识别 | 361 ms | 128 ms | 固定截图，热态 7 次，文字、位置、识别方式与诊断结果一致 |
+
+- 本地 Codex CLI 的正文翻译优先于表达解析，云端继续并行。原生卡片用模拟引擎覆盖单句、分块和取消，桥接套件覆盖串行执行及排队取消。
+- 框选、字幕和静默识别共用的本机 OCR 在需要英文复核时并行工作。桌面复核空闲 20 秒释放 worker；测试覆盖复用、并发独立 worker 和失败后重建。UIA 跳过超过调用期限的排队工作。
+- `npm run verify` 全部通过，包含 491 项 Vitest 单测、18 项桥接测试、扩展生产构建及浏览器回归。更新了视频收藏自动推荐「听力理解」的过时断言。
+- 原生 Release 默认回归 44 项通过，包含桌面 12 项、全局交互 23 项和应用内更新 9 项。默认框选用固定像素夹具，全局交互套件与实体鼠标隔离。独立 `--input` 检查在 Windows 锁屏保护处停止，实际鼠标输入及真实付费模型仍未验收。
+- 本机证据位于 `test-results/core-subtitle-benchmark.json`、`test-results/native-lookup-batching-benchmark.json`、`test-results/core-native-regression.log`、`test-results/core-extension-regression.log` 和 `test-results/core-native-input.log`。
+
 # 应用内更新：自动 / 手动更新与检查更新（2026-11-29）
 
 - **构建**：Debug x64 `dotnet build --no-incremental` 0 错误，新增文件（`UpdateService.cs`、`Updater.cs`）无警告；Release 发布到临时目录（未覆盖正在运行的 `windows/publish`）；`npm run check:brand` 通过；新增与改动的 Node 脚本 `node --check` 通过。

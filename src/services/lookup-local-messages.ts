@@ -1,6 +1,8 @@
 import { browser } from 'wxt/browser';
 import { canonicalDatabase, type ArchiveCapture } from '../storage/archive';
 
+const CAPTURE_BATCH_SIZE = 256;
+
 // normalizeLookupText 归一化查词输入，value 是单词或短语，限制长度避免误传整段网页
 export function normalizeLookupText(value: unknown): string {
   if (typeof value !== 'string') throw new Error('请输入单词或词组');
@@ -27,17 +29,33 @@ export async function searchSavedSentences(text: string): Promise<{ matches: Arc
   const pattern = lookupPattern(text);
   return new Promise((resolve, reject) => {
     const transaction = db.transaction(['captures', 'occurrences'], 'readonly');
-    const matches: ArchiveCapture[] = []; let total = 0;
-    const request = transaction.objectStore('captures').openCursor();
-    request.onsuccess = () => {
-      const cursor = request.result; if (!cursor) return;
-      const capture = cursor.value as ArchiveCapture;
-      if (!pattern.test(capture.sentence.normalize('NFKC'))) { cursor.continue(); return; }
-      const count = transaction.objectStore('occurrences').index('captureId').count(capture.id);
-      count.onsuccess = () => { if (count.result) { total++; if (matches.length < 20) matches.push(capture); } cursor.continue(); };
-    };
+    const captures = transaction.objectStore('captures');
+    const occurrences = transaction.objectStore('occurrences').index('captureId');
+    const matches: ArchiveCapture[] = [];
+    let total = 0;
+
+    // 按 captures 的主键 id 分批读取，下一批从上一批末尾的主键之后开始
+    function readBatch(range?: IDBKeyRange) {
+      const request = captures.getAll(range, CAPTURE_BATCH_SIZE);
+      request.onsuccess = () => {
+        const batch = request.result as ArchiveCapture[];
+        // 同一事务按请求顺序返回，保留原有主键顺序；每句只需确认存在至少一条关联收藏
+        for (const capture of batch) {
+          if (!pattern.test(capture.sentence.normalize('NFKC'))) continue;
+          const occurrence = occurrences.getKey(capture.id);
+          occurrence.onsuccess = () => {
+            if (occurrence.result === undefined) return;
+            total++;
+            if (matches.length < 20) matches.push(capture);
+          };
+        }
+        if (batch.length === CAPTURE_BATCH_SIZE) readBatch(IDBKeyRange.lowerBound(batch.at(-1)!.id, true));
+      };
+    }
+
     transaction.oncomplete = () => resolve({ matches, total });
     transaction.onerror = () => reject(new Error('收藏原句读取失败')); transaction.onabort = () => reject(new Error('收藏原句读取中断'));
+    readBatch();
   });
 }
 

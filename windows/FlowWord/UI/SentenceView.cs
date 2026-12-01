@@ -44,13 +44,20 @@ internal sealed class SentenceView
     private List<string> lastRecommendedExamTags = new();
     private JsonArray expressions = new();
     private readonly HashSet<string> saved = new();
+    private readonly Func<JsonObject, Task<JsonObject>> sendTranslation;
     private bool online, translating, explaining, editing;
     private CancellationTokenSource? flight;
     private Expander? analysis;
     private Flyout? wordFlyout;
     private int textVersion;
 
-    public SentenceView() { online = App.Settings.Flag("flowword.onlineTranslation.v1"); }
+    public SentenceView() : this(message => App.Engine.Send(message)) { }
+
+    internal SentenceView(Func<JsonObject, Task<JsonObject>> sendTranslation)
+    {
+        this.sendTranslation = sendTranslation;
+        online = App.Settings.Flag("flowword.onlineTranslation.v1");
+    }
 
     public bool Editing => editing;
     private bool HasStructuredLayout => units.Count >= 2 || units.Any(unit => unit.Kind != "paragraph" || unit.Level > 0);
@@ -117,14 +124,17 @@ internal sealed class SentenceView
         translating = true; error = ""; translation = ""; blockTranslations.Clear(); expressions = new JsonArray(); Render();
         try
         {
-            var provider = await App.Engine.Send(new JsonObject { ["type"] = "FLOWWORD_PROVIDER_PUBLIC" });
+            var provider = await sendTranslation(new JsonObject { ["type"] = "FLOWWORD_PROVIDER_PUBLIC" });
             if (token.IsCancellationRequested) return;
-            var contextual = provider["mode"]?.ToString() is "cloud" or "codex-cli";
+            var mode = provider["mode"]?.ToString();
+            var contextual = mode is "cloud" or "codex-cli";
             explaining = contextual; Render();
 
             var translatable = units.Where(unit => unit.Translatable).ToList();
             var contextSentence = sentence.Length > 1800 ? sentence[..1800] : sentence;
-            var contextTask = contextual ? App.Engine.Send(new JsonObject { ["type"] = "FLOWWORD_CONTEXT", ["sentence"] = contextSentence, ["context"] = ContextArray() }) : Task.FromResult(new JsonObject());
+            Task<JsonObject> RequestContext() => SendTranslation(new JsonObject { ["type"] = "FLOWWORD_CONTEXT", ["sentence"] = contextSentence, ["context"] = ContextArray() }, token);
+            // 本机 CLI 只有一个执行槽，先完成正文翻译，再提交重点表达；云端继续并行
+            var contextTask = mode == "cloud" ? RequestContext() : null;
 
             if (IsMultiGroup && translatable.Count >= 1)
             {
@@ -140,7 +150,7 @@ internal sealed class SentenceView
                 {
                     if (token.IsCancellationRequested) return;
                     var items = new JsonArray(batch.Select(unit => (JsonNode)new JsonObject { ["id"] = unit.Id, ["text"] = unit.Text }).ToArray());
-                    var response = await App.Engine.Send(new JsonObject { ["type"] = "FLOWWORD_TRANSLATE_BLOCKS", ["units"] = items });
+                    var response = await SendTranslation(new JsonObject { ["type"] = "FLOWWORD_TRANSLATE_BLOCKS", ["units"] = items }, token);
                     if (token.IsCancellationRequested) return;
                     if (response["ok"]?.GetValue<bool>() == true && response["translations"] is JsonObject map)
                     {
@@ -165,7 +175,7 @@ internal sealed class SentenceView
             }
             else
             {
-                var translated = await App.Engine.Send(new JsonObject { ["type"] = "FLOWWORD_TRANSLATE", ["sentence"] = sentence, ["context"] = ContextArray() });
+                var translated = await SendTranslation(new JsonObject { ["type"] = "FLOWWORD_TRANSLATE", ["sentence"] = sentence, ["context"] = ContextArray() }, token);
                 if (token.IsCancellationRequested) return;
                 translating = false;
                 if (translated["ok"]?.GetValue<bool>() == true && translated["translation"]?.ToString() is { Length: > 0 } value)
@@ -178,12 +188,26 @@ internal sealed class SentenceView
                 Render();
             }
 
-            var explained = await contextTask; if (token.IsCancellationRequested) return;
+            if (!contextual || token.IsCancellationRequested) return;
+            var explained = await (contextTask ?? RequestContext()); if (token.IsCancellationRequested) return;
             explaining = false;
             if (explained["expressions"] is JsonArray list) expressions = new JsonArray(list.Where(item => item?["text"]?.ToString() is { Length: > 0 } t && sentence.Contains(t, StringComparison.OrdinalIgnoreCase)).Select(item => item!.DeepClone()).ToArray());
             Render();
         }
         catch (Exception failure) { if (token.IsCancellationRequested) return; translating = explaining = false; error = failure.Message; Render(); }
+    }
+
+    // SendTranslation 把本卡请求绑定到 token，卡片关闭或切换文字时撤销对应的引擎订阅
+    private async Task<JsonObject> SendTranslation(JsonObject message, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var id = Guid.NewGuid().ToString("N");
+        message["requestId"] = id;
+        using var cancellation = token.Register(() =>
+        {
+            _ = sendTranslation(new JsonObject { ["type"] = "FLOWWORD_CANCEL", ["requestId"] = id });
+        });
+        return await sendTranslation(message);
     }
 
     public void Render()

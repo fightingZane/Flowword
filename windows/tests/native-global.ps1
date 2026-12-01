@@ -125,9 +125,14 @@ try {
   $cases.Add('首页键帽：显示实际生效的 Ctrl + Alt + Q')
 
   # 悬停卡片：只放大底板，截图核对文字清晰
-  $card = $null; for ($i = 0; $i -lt 25; $i++) { $e = $root.FindFirst($T::Descendants, (New-Object $C($A::NameProperty, '框选屏幕翻译'))); if ($e -and -not [double]::IsInfinity($e.Current.BoundingRectangle.Left)) { $card = $e.Current.BoundingRectangle; break }; Start-Sleep -Milliseconds 200 }
+  $card = $null; for ($i = 0; $i -lt 25; $i++) { $e = $root.FindFirst($T::Descendants, (New-Object $C($A::NameProperty, '屏幕取词与框选'))); if ($e -and -not [double]::IsInfinity($e.Current.BoundingRectangle.Left)) { $card = $e.Current.BoundingRectangle; break }; Start-Sleep -Milliseconds 200 }
   if (-not $card) { throw '首页卡片没有显示' }
-  [Input]::Move([int]($card.Left + 40), [int]($card.Top + 60)); Start-Sleep -Milliseconds 500
+  [void][Input]::SetForegroundWindow($main)
+  Start-Sleep -Milliseconds 300
+  $homeHoverX = [int]($card.Left + $card.Width / 2)
+  $homeHoverY = [int]($card.Top + $card.Height / 2)
+  "home hover target: $([Input]::At($homeHoverX, $homeHoverY))"
+  [Input]::Move($homeHoverX, $homeHoverY); Start-Sleep -Milliseconds 500
   [Input]::Shot($main, "$Out\home-hover.png") | Out-Null
   $cases.Add('首页卡片悬停截图：home-hover.png')
 

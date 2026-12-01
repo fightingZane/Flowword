@@ -102,7 +102,7 @@ export async function handleNativeMessage(message: any, notifyChanged: () => Pro
         const image = new Image(); image.src = String(message.image); await image.decode();
         const canvas = document.createElement('canvas'); canvas.width = image.naturalWidth; canvas.height = image.naturalHeight; canvas.getContext('2d')!.drawImage(image, 0, 0);
         const { recognizeLocalImage } = await import('../../src/services/local-ocr'); const { layoutOcrLines, layoutOcrText } = await import('../../src/core/ocr-layout');
-        const result = await recognizeLocalImage(canvas);
+        const result = await recognizeLocalImage(canvas, undefined, true);
         const layout = result.lines.length ? layoutOcrLines(result.lines) : layoutOcrText(result.text);
         return { ok: true, text: layout.text, blocks: layout.blocks, units: layout.units, defaultMode: layout.defaultMode, lines: result.lines, confidence: result.confidence };
       }

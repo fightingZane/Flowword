@@ -31,11 +31,13 @@ internal static class InputWatcher
     private static long downAt, previousUpAt, lastMoveSent;
     private static int clicks;
     private static bool leftDown, downOnText;
+    private static bool syntheticOnly;
 
     public static void Start(DispatcherQueue dispatcher)
     {
         if (thread is not null) return;
         ui = dispatcher;
+        syntheticOnly = TestHooks.Enabled && Environment.GetEnvironmentVariable("FLOWWORD_NATIVE_SYNTHETIC_INPUT") == "1";
         LastExternal = Win32.IsOwn(Win32.GetForegroundWindow()) ? IntPtr.Zero : Win32.GetForegroundWindow();
         restTimer = new Timer(_ => { var point = last; if (!leftDown && !Win32.KeyDown(Win32.VK_LBUTTON) && !Win32.KeyDown(Win32.VK_RBUTTON)) Post(() => Rest?.Invoke(point)); });
         thread = new Thread(Loop) { IsBackground = true, Name = "FlowWord input" };
@@ -57,7 +59,7 @@ internal static class InputWatcher
     // MouseHook 必须立刻返回，只记录坐标并把事件转给界面线程
     private static IntPtr MouseHook(int code, IntPtr wParam, IntPtr lParam)
     {
-        if (code >= 0)
+        if (code >= 0 && !syntheticOnly)
         {
             var data = Marshal.PtrToStructure<Win32.MSLLHOOKSTRUCT>(lParam);
             var point = data.pt; var message = wParam.ToInt32(); var now = Environment.TickCount64;

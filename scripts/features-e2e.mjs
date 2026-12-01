@@ -138,6 +138,7 @@ try {
   await page.bringToFront();   // 先打开空词本，再从视频中加入，验证返回时刷新
 
   await page.getByRole('button', { name: '加入单词本 obscure', exact: true }).click();
+  await page.waitForFunction(() => document.querySelector('flowword-ui')?.shadowRoot?.querySelector('input[aria-label="听力理解"]')?.checked === true);
   await page.getByLabel('词汇类型', { exact: true }).selectOption('形容词');
   await page.getByLabel('词义辨析', { exact: true }).check();
   await page.getByLabel('六级', { exact: true }).check();
@@ -181,7 +182,7 @@ try {
   await download.saveAs(resolve('test-results/wordbook-export.json'));
   const exported = JSON.parse(await readFile('test-results/wordbook-export.json', 'utf8'));
   assert.equal(exported.entries.length, 3);
-  assert.deepEqual(exported.entries.find((entry) => entry.text === 'obscure').examTags.sort(), ['词义辨析', '写作表达'].sort());
+  assert.deepEqual(exported.entries.find((entry) => entry.text === 'obscure').examTags.sort(), ['词义辨析', '写作表达', '听力理解'].sort());
   await book.screenshot({ path: resolve('test-results/wordbook.png') });
   log('已打开词本返回刷新、多维筛选、编辑移除标签、导出新加入数据通过');
 

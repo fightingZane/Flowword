@@ -35,9 +35,16 @@ internal static class Uia
     private static async Task<T?> Run<T>(Func<T?> work, int timeout) where T : class
     {
         if (Busy) return null;
+        var deadline = Environment.TickCount64 + timeout;
         var done = new TaskCompletionSource<T?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        queue.Add(() => { try { done.TrySetResult(automation is null ? null : work()); } catch { done.TrySetResult(null); } });
-        return await Task.WhenAny(done.Task, Task.Delay(timeout)) == done.Task ? done.Task.Result : null;
+        // 旧悬停或划词已经转入后备路径时，跳过到期的请求，给新的 UIA 请求让出线程
+        queue.Add(() =>
+        {
+            try { done.TrySetResult(automation is null || Environment.TickCount64 >= deadline ? null : work()); }
+            catch { done.TrySetResult(null); }
+        });
+        try { return await done.Task.WaitAsync(TimeSpan.FromMilliseconds(timeout)); }
+        catch (TimeoutException) { return null; }
     }
 
     // SelectedText 读取一个连续选区及所在句的语境，密码控件禁止复制后备

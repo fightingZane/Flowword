@@ -72,7 +72,7 @@ function Shot($title, $name) { $h = [W]::Find($title, $p.Id); if ($h -ne [IntPtr
 $cases = New-Object System.Collections.Generic.List[string]
 New-Item -ItemType Directory -Force $Out, $Data | Out-Null
 [IO.File]::WriteAllText((Join-Path $Data 'settings.json'), '{"native.onboarded":true,"desktopShortcuts":{"capture":"Control+Alt+Q"},"shortcut":"Control+Alt+Q","desktopBallPosition":{"x":2300,"y":1100}}', [Text.UTF8Encoding]::new($false))
-$env:FLOWWORD_NATIVE_DATA = $Data; $env:FLOWWORD_NATIVE_TEST = '1'
+$env:FLOWWORD_NATIVE_DATA = $Data; $env:FLOWWORD_NATIVE_TEST = '1'; $env:FLOWWORD_NATIVE_SYNTHETIC_INPUT = '1'
 $p = Start-Process -FilePath $Exe -PassThru
 $edgeProfile = Join-Path $Data 'edge-profile'
 $runId = [IO.Path]::GetFileName($Data)

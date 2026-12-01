@@ -128,11 +128,14 @@ internal static class OcrService
         var ocr = Engine; if (ocr is null) return null;
         var scale = height < 90 || width < 400 ? 3 : height < 400 ? 2 : 1;
         using var source = SoftwareBitmap.CreateCopyFromBuffer(bgra.AsBuffer(), BitmapPixelFormat.Bgra8, width, height, BitmapAlphaMode.Premultiplied);
-        var target = scale == 1 ? SoftwareBitmap.Copy(source) : await Scale(source, scale);
-        double factor = scale;
+        using var enlarged = scale == 1 ? null : await Scale(source, scale);
+        var target = enlarged ?? source;
         var limit = (int)OcrEngine.MaxImageDimension;
-        if (target.PixelWidth > limit || target.PixelHeight > limit) { var shrink = Math.Min((double)limit / target.PixelWidth, (double)limit / target.PixelHeight); var smaller = await Scale(target, shrink); target.Dispose(); target = smaller; factor *= shrink; }
-        using (target) return (await ocr.RecognizeAsync(target), factor);
+        if (target.PixelWidth <= limit && target.PixelHeight <= limit)
+            return (await ocr.RecognizeAsync(target), scale);
+        var shrink = Math.Min((double)limit / target.PixelWidth, (double)limit / target.PixelHeight);
+        using var smaller = await Scale(target, shrink);
+        return (await ocr.RecognizeAsync(smaller), scale * shrink);
     }
 
     // Score 识别质量：英文单词里能在离线词典查到的比例（含 I / a），词中夹数字、孤立竖线 |、中文标点/汉字杂符（如中文识别器把 I 认成《）或非 I/a 单字母要扣分
@@ -145,12 +148,29 @@ internal static class OcrService
         return (known - broken * 1.5) / words.Count;
     }
 
-    // Tesseract 用随包英文识别（在后台学习引擎里运行）识别同一张图，作为没装英文识别器时的复核
-    public static async Task<string?> Tesseract(byte[] bgra, int width, int height)
-        => (await TesseractStructured(bgra, width, height))?.Text;
+    // StartEnglishReview 启动英文复核；调用方仍按原规则选结果，超时或提前退出时记录后台识别异常
+    public static Task<OcrLayoutResult?> StartEnglishReview(byte[] bgra, int width, int height)
+    {
+        var review = TesseractStructured(bgra, width, height);
+        _ = review.ContinueWith(task => App.Log(task.Exception), TaskContinuationOptions.OnlyOnFaulted);
+        return review;
+    }
 
     // TesseractStructured 返回随包英文识别的版面切块结果，深底白字字幕先反相留白边
-    public static async Task<OcrLayoutResult?> TesseractStructured(byte[] bgra, int width, int height)
+    private static async Task<OcrLayoutResult?> TesseractStructured(byte[] bgra, int width, int height)
+    {
+        var (prepared, outW, outH) = await Task.Run(() => PrepareEnglishImage(bgra, width, height));
+        using var rawBitmap = SoftwareBitmap.CreateCopyFromBuffer(prepared.AsBuffer(), BitmapPixelFormat.Bgra8, outW, outH, BitmapAlphaMode.Premultiplied);
+        using var scaled = height < 120 ? await Scale(rawBitmap, 2) : null;
+        using var stream = new Windows.Storage.Streams.InMemoryRandomAccessStream();
+        var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream); encoder.SetSoftwareBitmap(scaled ?? rawBitmap); await encoder.FlushAsync();
+        var bytes = new byte[stream.Size]; stream.Seek(0); await stream.ReadAsync(bytes.AsBuffer(), (uint)stream.Size, Windows.Storage.Streams.InputStreamOptions.None);
+        var response = await App.Engine.Send(new JsonObject { ["type"] = "DESKTOP_OCR", ["image"] = "data:image/png;base64," + Convert.ToBase64String(bytes) });
+        return ParseLayout(response);
+    }
+
+    // PrepareEnglishImage 生成与复核识别一致的 BGRA 像素；只读原图，可在后台完成
+    private static (byte[] Pixels, int Width, int Height) PrepareEnglishImage(byte[] bgra, int width, int height)
     {
         long lumaSum = 0;
         var samples = 0;
@@ -182,13 +202,7 @@ internal static class OcrService
                 prepared[di + 3] = 255;
             }
         }
-        using var rawBitmap = SoftwareBitmap.CreateCopyFromBuffer(prepared.AsBuffer(), BitmapPixelFormat.Bgra8, outW, outH, BitmapAlphaMode.Premultiplied);
-        using var bitmap = height < 120 ? await Scale(rawBitmap, 2) : SoftwareBitmap.Copy(rawBitmap);
-        using var stream = new Windows.Storage.Streams.InMemoryRandomAccessStream();
-        var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream); encoder.SetSoftwareBitmap(bitmap); await encoder.FlushAsync();
-        var bytes = new byte[stream.Size]; stream.Seek(0); await stream.ReadAsync(bytes.AsBuffer(), (uint)stream.Size, Windows.Storage.Streams.InputStreamOptions.None);
-        var response = await App.Engine.Send(new JsonObject { ["type"] = "DESKTOP_OCR", ["image"] = "data:image/png;base64," + Convert.ToBase64String(bytes) });
-        return ParseLayout(response);
+        return (prepared, outW, outH);
     }
 
     public static string LastReviewDebug { get; private set; } = "";
@@ -202,19 +216,28 @@ internal static class OcrService
         return value;
     }
 
-    // Best 先用 Windows 识别，没装英文识别器（或没认出英文）时再用 Tesseract 复核，取质量分更高的结果
+    // Best 缺少 Windows 英文识别器时并行复核；有英文识别器时仅在没有可用文字时复核
     public static async Task<string> Best(byte[] bgra, int width, int height, int timeout = 6000, bool keepLines = false)
     {
-        var first = keepLines ? string.Join('\n', (await RecognizeLines(bgra, width, height)).Select(line => line.Text)) : (await Recognize(bgra, width, height))?.Trim() ?? "";
+        var hasEnglish = HasEnglish;
+        var windows = ReadWindows();
+        var english = hasEnglish ? null : StartEnglishReview(bgra, width, height);
+        var first = await windows;
         var usable = Regex.IsMatch(first, "[A-Za-z]{2}");
-        if (usable && HasEnglish) { LastReviewDebug = $"win-en:{first}"; return first; }
-        var english = Tesseract(bgra, width, height);
+        if (usable && hasEnglish) { LastReviewDebug = $"win-en:{first}"; return first; }
+        english ??= StartEnglishReview(bgra, width, height);
         var done = await Task.WhenAny(english, Task.Delay(timeout)) == english;
-        var rawCandidate = done ? english.Result : null;
+        var rawCandidate = done ? (await english)?.Text : null;
         var candidate = rawCandidate is { Length: > 0 } ? RepairEnglishArtifacts(rawCandidate.Trim()) : null;
-        LastReviewDebug = $"hasEn={HasEnglish} first=[{first}]({Score(first):0.00}) tessDone={done} tess=[{candidate ?? "<null>"}]({Score(candidate):0.00})";
-        if (candidate is { Length: > 0 } && (!usable || Score(candidate) > Score(first) + 0.04)) return usable ? KeepCase(candidate, first) : candidate;
+        var firstScore = Score(first);
+        var candidateScore = Score(candidate);
+        LastReviewDebug = $"hasEn={hasEnglish} first=[{first}]({firstScore:0.00}) tessDone={done} tess=[{candidate ?? "<null>"}]({candidateScore:0.00})";
+        if (candidate is { Length: > 0 } && (!usable || candidateScore > firstScore + 0.04)) return usable ? KeepCase(candidate, first) : candidate;
         return first;
+
+        async Task<string> ReadWindows() => keepLines
+            ? string.Join('\n', (await RecognizeLines(bgra, width, height)).Select(line => line.Text))
+            : (await Recognize(bgra, width, height))?.Trim() ?? "";
     }
 
     // KeepCase 复核结果的字母更准，但大小写不如 Windows 识别可靠：同一个词只是大小写不同时，按 Windows 的写法（忽略中文识别把普通短词全大写的噪声）

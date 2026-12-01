@@ -6,11 +6,21 @@ Add-Type @"
 using System; using System.Runtime.InteropServices; using System.Drawing; using System.Drawing.Imaging;
 public static class Shot {
   [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
-  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
   public static void Aware() { SetThreadDpiAwarenessContext(new IntPtr(-4)); }
+  public static void CaptureFixture(string path) {
+    using (var bitmap = new Bitmap(760, 110))
+    using (var drawing = Graphics.FromImage(bitmap))
+    using (var font = new Font("Arial", 25, FontStyle.Regular, GraphicsUnit.Pixel)) {
+      drawing.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+      drawing.Clear(Color.White);
+      drawing.DrawString("Engineers take it for granted that thermal design", font, Brushes.Black, 15, 16);
+      drawing.DrawString("must balance weight.", font, Brushes.Black, 15, 51);
+      bitmap.Save(path, ImageFormat.Png);
+    }
+  }
   public static string Save(IntPtr h, string path) {
     RECT r; GetWindowRect(h, out r); int w = r.R - r.L, hh = r.B - r.T; if (w <= 0 || hh <= 0) return "empty";
     using (var bmp = new Bitmap(w, hh, PixelFormat.Format32bppArgb)) { using (var g = Graphics.FromImage(bmp)) { var dc = g.GetHdc(); PrintWindow(h, dc, 2); g.ReleaseHdc(dc); } bmp.Save(path, ImageFormat.Png); }
@@ -59,7 +69,7 @@ function Hook($command, $timeout = 40) {
 $cases = New-Object System.Collections.Generic.List[string]
 New-Item -ItemType Directory -Force $Out, $Data | Out-Null
 [IO.File]::WriteAllText((Join-Path $Data 'settings.json'), '{"native.onboarded":true}', [Text.UTF8Encoding]::new($false))
-$env:FLOWWORD_NATIVE_DATA = $Data; $env:FLOWWORD_NATIVE_TEST = '1'
+$env:FLOWWORD_NATIVE_DATA = $Data; $env:FLOWWORD_NATIVE_TEST = '1'; $env:FLOWWORD_NATIVE_SYNTHETIC_INPUT = '1'
 $p = Start-Process -FilePath $Exe -PassThru
 try {
   $main = Window $p 'FloWord' 30
@@ -134,22 +144,36 @@ try {
   [Shot]::Save($h, "$Out\lookup-word.png") | Out-Null
   $cases.Add('查词：离线释义与加入按钮')
 
-  # 框选：把查词页的大号原句作为识别对象，按它在屏幕上的位置直接完成框选
-  $sentence = 'Engineers take it for granted that thermal design must balance weight.'
-  [void](Hook @{ type = 'open'; page = 'lookup'; parameter = $sentence }); Start-Sleep -Milliseconds 1800
-  [void][Shot]::SetForegroundWindow($h); Start-Sleep -Milliseconds 300
-  $first = (Find $main 'Engineers' 10).Current.BoundingRectangle; $last = (Find $main 'weight.' 10).Current.BoundingRectangle
-  $x = [int][Math]::Min($first.Left, $last.Left) - 12; $y = [int]$first.Top - 10; $w = [int]([Math]::Max($first.Right, $last.Right) - $x + 12); $hgt = [int]($last.Bottom - $y + 10)
-  $capture = Hook @{ type = 'capture-rect'; x = $x; y = $y; width = $w; height = $hgt } 60
+  foreach ($blocks in @($false, $true)) {
+    $translationType = if ($blocks) { 'FLOWWORD_TRANSLATE_BLOCKS' } else { 'FLOWWORD_TRANSLATE' }
+    $cli = Hook @{ type = 'translation-replay'; mode = 'codex-cli'; blocks = $blocks }
+    if (-not $cli.ok -or ($cli.before -join ',') -ne "FLOWWORD_PROVIDER_PUBLIC,$translationType" -or
+        $cli.calls[-1] -ne 'FLOWWORD_CONTEXT' -or -not $cli.atContext -or $cli.atContext -ne $cli.translation) {
+      throw "本机 CLI 应先显示译文，再请求表达解析：$($cli | ConvertTo-Json -Compress)"
+    }
+  }
+  $cloud = Hook @{ type = 'translation-replay'; mode = 'cloud' }
+  if (-not $cloud.ok -or ($cloud.before -join ',') -ne 'FLOWWORD_PROVIDER_PUBLIC,FLOWWORD_CONTEXT,FLOWWORD_TRANSLATE' -or -not $cloud.translation) {
+    throw "云端应仍同时请求译文和表达：$($cloud | ConvertTo-Json -Compress)"
+  }
+  $cancelled = Hook @{ type = 'translation-replay'; mode = 'codex-cli'; cancel = $true }
+  if (-not $cancelled.ok -or -not $cancelled.cancelledTranslation -or $cancelled.calls -contains 'FLOWWORD_CONTEXT' -or $cancelled.translation) {
+    throw "撤销未取消自己的请求或仍显示了旧译文：$($cancelled | ConvertTo-Json -Compress)"
+  }
+  $cases.Add('翻译调度：本机 CLI 单句与分块译文优先、云端并行、撤销正确请求')
+
+  # 固定画面验证框选交接和 OCR；真实屏幕采集留给 --input
+  $captureFixture = Join-Path $Data 'capture-ocr.png'
+  [Shot]::CaptureFixture($captureFixture)
+  $capture = Hook @{ type = 'capture-fixture'; image = $captureFixture } 60
   "capture: grab=$($capture.grabMs)ms overlay=$($capture.overlayMs)ms card=$($capture.cardMs)ms ocr=$($capture.ocrMs)ms bounds=$($capture.cardBounds) overlayOpen=$($capture.overlayOpen)"
   "ocr text: $($capture.text)"
+  if (-not $capture.ok -or $capture.text -notmatch 'thermal design') { throw "识别文字不对：$($capture.text)" }
   $locked = [Locked]::Now()
-  if ($locked) { "屏幕已锁定：截屏只能拍到锁屏画面，跳过识别文字核对" }
-  elseif ($capture.text -notmatch 'thermal design') { throw "识别文字不对：$($capture.text)" }
   $card = Window $p 'FloWord 框选翻译' 5
   Start-Sleep -Milliseconds 700
   [Shot]::Save([IntPtr]$card.Current.NativeWindowHandle, "$Out\card.png") | Out-Null
-  $cases.Add("框选：截屏 $($capture.grabMs)ms、框选层 $($capture.overlayMs)ms、结果卡 $($capture.cardMs)ms、识别完成 $($capture.ocrMs)ms" + $(if ($locked) { '（锁屏中，未核对识别文字）' } else { '' }))
+  $cases.Add("固定画面框选：框选层 $($capture.overlayMs)ms、结果卡 $($capture.cardMs)ms、识别完成 $($capture.ocrMs)ms")
   if ($locked) {
     if (-not (Hook @{ type = 'result-pin-close' }).ok) { throw '结果卡钉住或关闭失败' }
     $cases.Add('结果卡：锁屏下通过原生入口验证钉住与关闭')
