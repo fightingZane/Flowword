@@ -14,7 +14,7 @@ const bridge = (window as any).flowwordDesktop;
 const ModelSettings = lazy(() => import('../../entrypoints/settings/main').then((module) => ({ default: module.Settings })));
 
 const HOTKEY_ACTIONS = [
-  { id: 'capture', label: '桌面截图翻译', desc: '系统任意位置框选屏幕英文并本地 OCR', fallback: 'Control+Alt+F9' },
+  { id: 'capture', label: '桌面截图翻译', desc: '系统任意位置框选屏幕英文并本地 OCR', fallback: 'Control+Q' },
   { id: 'toggle-playback', label: '暂停与继续视频', desc: '控制软件内最近聚焦的学习视频窗口', fallback: 'Control+Alt+F8' },
   { id: 'repeat-sentence', label: '重听当前句', desc: '按真实字幕句末边界重听当前原句', fallback: 'Control+Alt+F7' },
 ] as const;
@@ -112,8 +112,8 @@ function CaptureConfirmSetting() {
 // DesktopSettingsPage 桌面完整设置中心，左侧导航跟随滚动，右侧为设置卡片流
 export function DesktopSettingsPage() {
   const [hotkeyAction, setHotkeyAction] = useState<string>('capture');
-  const [shortcut, setShortcut] = useState('Control+Alt+F9');
-  const [shortcutsMap, setShortcutsMap] = useState<Record<string, string>>({ capture: 'Control+Alt+F9', 'toggle-playback': 'Control+Alt+F8', 'repeat-sentence': 'Control+Alt+F7' });
+  const [shortcut, setShortcut] = useState('Control+Q');
+  const [shortcutsMap, setShortcutsMap] = useState<Record<string, string>>({ capture: 'Control+Q', 'toggle-playback': 'Control+Alt+F8', 'repeat-sentence': 'Control+Alt+F7' });
   const [shortcutNotice, setShortcutNotice] = useState('');
   const [shortcutIsError, setShortcutIsError] = useState(false);
   const [cliStatus, setCliStatus] = useState('');
@@ -134,7 +134,7 @@ export function DesktopSettingsPage() {
     ]);
     if (config) {
       const nextMap: Record<string, string> = {
-        capture: config.desktopShortcuts?.capture || config.shortcut || 'Control+Alt+F9',
+        capture: config.desktopShortcuts?.capture || config.shortcut || 'Control+Q',
         'toggle-playback': config.desktopShortcuts?.['toggle-playback'] || 'Control+Alt+F8',
         'repeat-sentence': config.desktopShortcuts?.['repeat-sentence'] || 'Control+Alt+F7',
       };

@@ -24,7 +24,7 @@ const QUICK_SITES = [
 ];
 
 const SHORTCUT_ITEMS: { key: string; label: string; fallback: string }[] = [
-  { key: 'capture', label: '屏幕框选 OCR', fallback: 'Control+Alt+F9' },
+  { key: 'capture', label: '屏幕框选 OCR', fallback: 'Control+Q' },
   { key: 'toggle-playback', label: '视频暂停 / 继续', fallback: 'Control+Alt+F8' },
   { key: 'repeat-sentence', label: '重听当前字幕句', fallback: 'Control+Alt+F7' },
 ];
@@ -76,7 +76,7 @@ export function DesktopHome() {
     ]);
     if (config) {
       setShortcuts({
-        capture: config.desktopShortcuts?.capture || config.shortcut || 'Control+Alt+F9',
+        capture: config.desktopShortcuts?.capture || config.shortcut || 'Control+Q',
         'toggle-playback': config.desktopShortcuts?.['toggle-playback'] || 'Control+Alt+F8',
         'repeat-sentence': config.desktopShortcuts?.['repeat-sentence'] || 'Control+Alt+F7',
       });

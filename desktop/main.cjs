@@ -488,7 +488,7 @@ else {
     ball.on('closed', () => { clearInterval(ballAnimation); });
     const icon = nativeImage.createFromPath(path.join(root, 'dist/icons/128.png'));
     tray = new Tray(icon); tray.setToolTip('FloWord'); tray.setContextMenu(Menu.buildFromTemplate([{ label: '打开 FloWord', click: showPanel }, { label: '截图翻译', click: () => void capture().catch((error)=>{showPanel();notify({error:error.message});}) }, { label: '退出', click: () => app.quit() }])); tray.on('click', showPanel);
-    for(const [action,fallback] of [['capture','Control+Alt+F9'],['toggle-playback','Control+Alt+F8'],['repeat-sentence','Control+Alt+F7']]) {
+    for(const [action,fallback] of [['capture','Control+Q'],['toggle-playback','Control+Alt+F8'],['repeat-sentence','Control+Alt+F7']]) {
       try { await registerShortcut({action,shortcut:settings.desktopShortcuts?.[action] || (action==='capture' ? settings.shortcut : undefined) || fallback}); } catch (error) { settings.shortcutError=error.message; }
     }
     settings['flowword.enabled.v1'] ??= true;

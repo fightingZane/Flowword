@@ -5,7 +5,7 @@ namespace FlowWord.Core;
 // HotkeyManager 管理系统级快捷键，与 Electron 版共用 desktopShortcuts 配置
 internal sealed class HotkeyManager
 {
-    public static readonly (string Action, string Fallback)[] Actions = [("capture", "Control+Alt+F9"), ("toggle-playback", "Control+Alt+F8"), ("repeat-sentence", "Control+Alt+F7"), ("translate-clipboard", "Control+Alt+F10"), ("silent-ocr", "Control+Alt+F11")];
+    public static readonly (string Action, string Fallback)[] Actions = [("capture", "Control+Q"), ("toggle-playback", "Control+Alt+F8"), ("repeat-sentence", "Control+Alt+F7"), ("translate-clipboard", "Control+Alt+F10"), ("silent-ocr", "Control+Alt+F11")];
     private readonly Dictionary<string, int> ids = new();
     public Dictionary<string, string> Current { get; } = new();
     public string Errors { get; private set; } = "";
