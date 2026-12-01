@@ -16,7 +16,7 @@ internal static class Uia
     private static long busySince;
 
     public readonly record struct WordHit(string Text, Win32.RECT Box);
-    public sealed record SelectionHit(string Text, string Context = "", bool Protected = false);
+    public sealed record SelectionHit(string Text, string Context = "", bool Protected = false, string Language = "en");
 
     static Uia()
     {
@@ -61,10 +61,9 @@ internal static class Uia
         var range = ranges.GetElement(0);
         var exact = range.GetText(1501);
         if (string.IsNullOrWhiteSpace(exact)) return null;
-        var text = SelectionEnglish(exact);
-        if (text is null) return new SelectionHit("");
-        try { return new SelectionHit(text, SelectionContext(range, exact, text)); }
-        catch (COMException) { return new SelectionHit(text); }
+        if (SelectionConfigured(exact) is not { } selected) return new SelectionHit("");
+        try { return new SelectionHit(selected.Text, SelectionContext(range, exact, selected.Text, selected.Language), Language: selected.Language); }
+        catch (COMException) { return new SelectionHit(selected.Text, Language: selected.Language); }
     }, timeout);
 
     // SelectionEnglish 使用与网页划词相同的英文筛选规则
@@ -77,8 +76,20 @@ internal static class Uia
         return latin >= 2 && latin >= letters * 0.9 && !Regex.IsMatch(normalized, "[\\u3400-\\u9fff]") ? normalized : null;
     }
 
+    // SelectionConfigured 归一选区并应用学习语言设置，返回匹配的文字和语言
+    public static (string Text, string Language)? SelectionConfigured(string? value)
+    {
+        if (value is null || value.Length > 1500) return null;
+        var enabled = LearningLanguages.Enabled;
+        if (LearningLanguageDetector.EnglishOnly(enabled))
+            return SelectionEnglish(value) is { } english ? (english, "en") : null;
+        var normalized = Regex.Replace(value, "\\s+", " ").Trim();
+        var language = LearningLanguageDetector.Detect(normalized, enabled, LearningLanguages.Primary, LearningLanguages.Detect);
+        return language is null ? null : (normalized, language);
+    }
+
     // SelectionContext 从实际选区端点向同一段落两侧取最多 250 字，复用网页划词的断句规则
-    private static string SelectionContext(IUIAutomationTextRange range, string exact, string text)
+    private static string SelectionContext(IUIAutomationTextRange range, string exact, string text, string? language = null)
     {
         const int start = 0, end = 1, character = 0, paragraphUnit = 4;
         var paragraph = range.Clone();
@@ -92,9 +103,10 @@ internal static class Uia
         after.MoveEndpointByRange(start, range, end);
         after.MoveEndpointByUnit(end, character, 250);
         if (after.CompareEndpoints(end, paragraph, end) > 0) after.MoveEndpointByRange(end, paragraph, end);
-        var preceding = Regex.Split(before.GetText(250) ?? "", @"[.!?]\s+")[^1];
-        var following = Regex.Split(after.GetText(250) ?? "", @"(?<=[.!?])\s+")[0];
-        var sentence = SelectionEnglish(preceding + exact + following);
+        var preceding = Regex.Split(before.GetText(250) ?? "", @"[.!?]\s+|[。！？]\s*")[^1];
+        var following = Regex.Split(after.GetText(250) ?? "", @"(?<=[.!?])\s+|(?<=[。！？])\s*")[0];
+        var full = preceding + exact + following;
+        var sentence = language is null ? SelectionEnglish(full) : SelectionConfigured(full) is { } match && match.Language == language ? match.Text : null;
         return sentence is { Length: <= 600 } && sentence != text ? sentence : "";
     }
 

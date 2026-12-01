@@ -1,5 +1,7 @@
-import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { createServer as createHttpsServer } from 'node:https';
+import { setTimeout as delay } from 'node:timers/promises';
 import { basename, join } from 'node:path';
 // 原生版端到端检查用的本机测试页：/ 是一段英文；/video.html 是会动的「视频」画面 + 英文字幕 + 一段可划词的英文，并播放一段几乎无声的音频，让浏览器向系统报告「正在播放」
 const page = '<!doctype html><title>FlowWord fixture</title><body style="font:24px Georgia;padding:40px"><p id="p">Engineers take it for granted that thermal design must balance weight, cost and comfort.</p></body>';
@@ -96,7 +98,41 @@ function serveUpdate(request, response) {
   createReadStream(join(updateRoot, name)).pipe(response);
 }
 
-createServer((request, response) => {
+async function serveModel(request, response) {
+  if (request.method !== 'POST' || request.url !== '/chat') { response.writeHead(404).end(); return; }
+  let raw = '';
+  for await (const chunk of request.setEncoding('utf8')) raw += chunk;
+  const body = JSON.parse(raw);
+  const data = JSON.parse(body.messages[1].content);
+  if (!body.stream) {
+    const translation = body.messages[0].content.includes('Traditional Chinese') ? '這是一句測試譯文' : '这是一句测试译文';
+    const output = data.items ? { translations: data.items.map(item => ({ id: item.id, translation })) } : { translation };
+    response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(output) } }] }));
+    return;
+  }
+  response.writeHead(200, { 'Content-Type': 'text/event-stream' });
+  response.flushHeaders();
+  const parts = ['一句话：注意力模型。', '\n\n这里的术语', '指原句中的技术概念。', '\n\n- 用于处理语言。', '\n- 支持并行。', '\n- 这是本地夹具。', '\n\n讲解结束。'];
+  for (const content of parts) {
+    if (response.destroyed) return;
+    const frame = Buffer.from('data: ' + JSON.stringify({ choices: [{ delta: { content } }] }) + '\n\n');
+    const split = frame.findIndex(byte => byte >= 0x80) + 1;
+    response.write(frame.subarray(0, split));
+    await delay(14);
+    response.write(frame.subarray(split));
+    if (data.term === 'Interrupted') { await delay(60); response.destroy(); return; }
+    await delay(95);
+  }
+  response.end('data: [DONE]\n\n');
+}
+
+const [mode, certFile, keyFile, readyFile] = process.argv.slice(2);
+if (mode === '--explain-tls') {
+  const server = createHttpsServer({ cert: readFileSync(certFile), key: readFileSync(keyFile) }, (request, response) => {
+    void serveModel(request, response).catch(() => response.destroy());
+  });
+  server.listen(0, '127.0.0.1', () => writeFileSync(readyFile, String(server.address().port)));
+} else createServer((request, response) => {
   if (request.url?.startsWith('/update/')) { serveUpdate(request, response); return; }
   if (request.url?.startsWith('/fixture.vtt')) {
     response.writeHead(200, { 'Content-Type': 'text/vtt; charset=utf-8' });

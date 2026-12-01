@@ -1,11 +1,12 @@
 import { browser } from 'wxt/browser';
-import { STORAGE } from '../storage/settings';
+import { readLanguageSettings, STORAGE } from '../storage/settings';
+import { detectLanguage, type LanguageCode, type LanguagePair } from '../core/languages';
 import { cachedTranslation, cacheTranslation, DEFAULT_PROVIDER, readProvider, type ProviderConfig } from '../storage/provider';
 import { parseCloudOutput, requestCloud, requestCloudBlocks, type BlockTranslationItem, type ContextExpression } from './cloud';
 import { requestTranslation, splitTranslation } from './translation';
 import { requestCodex } from './codex-cli';
 import { RequestScheduler } from './request-scheduler';
-export interface LearningResult { translation?: string; expressions?: ContextExpression[]; segmented?: boolean; provider?: string; cached?: boolean; shared?: boolean; skipped?: boolean; budgetExceeded?: boolean; contextUnavailable?: boolean; elapsedMs?: number; status?: 'cached' | 'ready' | 'skipped'; cacheWarning?: boolean }
+export interface LearningResult { language?: LanguageCode; translation?: string; expressions?: ContextExpression[]; segmented?: boolean; provider?: string; cached?: boolean; shared?: boolean; skipped?: boolean; budgetExceeded?: boolean; contextUnavailable?: boolean; elapsedMs?: number; status?: 'cached' | 'ready' | 'skipped'; cacheWarning?: boolean }
 interface SharedRequest { controller: AbortController; subscribers: Map<symbol, ((text: string) => void) | undefined>; promise: Promise<LearningResult>; preview?: string }
 const pending = new Map<string, SharedRequest>();
 const scheduler = new RequestScheduler();
@@ -14,13 +15,26 @@ let fallbackQueue = Promise.resolve();
 function abortError() { return new DOMException('请求已取消', 'AbortError'); }
 // cancelAllLearningRequests 停止所有旧配置共享任务，无参数，关闭联网或变更服务时调用
 export function cancelAllLearningRequests(): void { for (const entry of pending.values()) entry.controller.abort(); pending.clear(); }
-browser.storage.onChanged?.addListener((changes, area) => { if (area === 'local' && changes[STORAGE.onlineTranslation]?.newValue === false) cancelAllLearningRequests(); });
+browser.storage.onChanged?.addListener((changes, area) => { if (area === 'local' && (changes[STORAGE.onlineTranslation]?.newValue === false || changes[STORAGE.language])) cancelAllLearningRequests(); });
+export async function learningLanguage(text: string, allowJapaneseHan = false): Promise<LanguagePair> {
+  const settings = await readLanguageSettings();
+  // 默认配置保留原来翻译请求对技术文本、代码和短片段的处理
+  const explicitJapaneseWord = allowJapaneseHan && settings.primary === 'ja' && /^\p{Script=Han}+$/u.test(text.trim());
+  const source = settings.enabled.length === 1 && settings.primary === 'en' ? 'en' : explicitJapaneseWord ? 'ja' : detectLanguage(text, settings);
+  if (!source) throw new Error('文字不在当前学习语言范围内');
+  return { source, target: settings.target };
+}
+
+function learningCacheKey(config: ProviderConfig, pair: LanguagePair, task: 'translate' | 'context', sentence: string, context: string[]) {
+  return JSON.stringify(['context-v4-quality', pair.source, pair.target, new URL(config.endpoint).hostname === 'api.deepseek.com' ? 'thinking-disabled' : 'provider-default',
+    config.mode === 'cloud' && config.protocol === 'responses' ? 'cloud-responses' : config.mode, config.endpoint, config.model, task, sentence, context]);
+}
 // fallbackTranslation 串行请求text参考机译，signal取消本次网络，不允许云端失败后自动切换服务
-async function fallbackTranslation(text: string, signal: AbortSignal) {
+async function fallbackTranslation(text: string, signal: AbortSignal, pair: LanguagePair) {
   const task = fallbackQueue.then(async () => {
     if (signal.aborted) throw abortError();
     if ((await effectiveProvider()).mode !== 'mymemory') throw new Error('联网翻译已关闭或服务已改变');
-    try { return await requestTranslation(text, fetch, signal); } finally { await new Promise((resolve) => setTimeout(resolve, 250)); }
+    try { return await requestTranslation(text, fetch, signal, pair); } finally { await new Promise((resolve) => setTimeout(resolve, 250)); }
   });
   fallbackQueue = task.then(() => {}, () => {}); return task;
 }
@@ -51,7 +65,7 @@ function subscribeRequest(entry: SharedRequest, signal: AbortSignal | undefined,
   });
 }
 // learningRequest 请求原句task，priority保留前台槽，signal按订阅取消，cacheOnly只读缓存与共享在途而不增加模型调用
-export async function learningRequest(sentence: string, context: string[], task: 'translate' | 'context', priority: 'foreground' | 'prefetch' = 'foreground', signal?: AbortSignal, cacheOnly = false, preview?: (text: string) => void): Promise<LearningResult> {
+export async function learningRequest(sentence: string, context: string[], task: 'translate' | 'context', priority: 'foreground' | 'prefetch' = 'foreground', signal?: AbortSignal, cacheOnly = false, preview?: (text: string) => void, language?: LanguagePair): Promise<LearningResult> {
   const started = Date.now(); if (signal?.aborted) throw abortError();
   if (typeof sentence !== 'string' || !sentence.trim() || sentence.length > 6000) throw new Error('字幕文本无效或过长');
   ({ sentence, context } = normalizeLearningInput(sentence, context)); const config = await effectiveProvider();
@@ -59,12 +73,13 @@ export async function learningRequest(sentence: string, context: string[], task:
   if (config.mode === 'off') throw new Error('请先在服务设置中启用翻译');
   if ((config.mode === 'cloud' || config.mode === 'codex-cli') && !await browser.permissions.contains({ origins: [new URL(config.endpoint).origin + '/*'] })) throw new Error('请在服务设置中授权接口访问');
   if (priority === 'prefetch' && (config.mode === 'codex-cli' || !config.prefetch || (task === 'context' && config.prefetchExpressions !== true))) return { skipped: true, status: 'skipped' };
-  if (task === 'context' && config.mode !== 'cloud' && config.mode !== 'codex-cli') return { provider: config.mode, expressions: [], contextUnavailable: true };
-  const key = JSON.stringify(['context-v4-quality', 'zh-CN', new URL(config.endpoint).hostname === 'api.deepseek.com' ? 'thinking-disabled' : 'provider-default', config.mode === 'cloud' && config.protocol === 'responses' ? 'cloud-responses' : config.mode, config.endpoint, config.model, task, sentence, context]);
+  const pair = language ?? await learningLanguage(sentence);
+  if (task === 'context' && config.mode !== 'cloud' && config.mode !== 'codex-cli') return { provider: config.mode, language: pair.source, expressions: [], contextUnavailable: true };
+  const key = learningCacheKey(config, pair, task, sentence, context);
   let cached: string | undefined;
   try { cached = await cachedTranslation(key); } catch { /* 缓存不可用仍可翻译 */ }
   if (signal?.aborted) throw abortError();
-  if (cached) { try { return { ...parseCloudOutput({ choices: [{ message: { content: cached } }] }, sentence, task), provider: config.mode, cached: true, status: 'cached', elapsedMs: Date.now() - started }; } catch { /* 损坏缓存重新请求 */ } }
+  if (cached) { try { return { ...parseCloudOutput({ choices: [{ message: { content: cached } }] }, sentence, task, pair.source), language: pair.source, provider: config.mode, cached: true, status: 'cached', elapsedMs: Date.now() - started }; } catch { /* 损坏缓存重新请求 */ } }
   const pendingKey = key + config.apiKey;   // 仅内存区分密钥变更，持久缓存键不含密钥
   let entry = pending.get(pendingKey);
   if (entry && !entry.controller.signal.aborted) return subscribeRequest(entry, signal, true, preview);
@@ -81,12 +96,12 @@ export async function learningRequest(sentence: string, context: string[], task:
       if (!entry || controller.signal.aborted) return;
       entry.preview = text;
       for (const listener of entry.subscribers.values()) listener?.(text);
-    } : undefined);
-    else if (config.mode === 'codex-cli') result = await requestCodex(config, sentence, context, task, fetch, controller.signal);
-    else { const chunks = splitTranslation(sentence); result = { translation: (await Promise.all(chunks.map((chunk) => fallbackTranslation(chunk, controller.signal)))).join(' '), segmented: chunks.length > 1 }; }
+    } : undefined, pair);
+    else if (config.mode === 'codex-cli') result = await requestCodex(config, sentence, context, task, fetch, controller.signal, pair);
+    else { const chunks = splitTranslation(sentence, pair.source); result = { translation: (await Promise.all(chunks.map((chunk) => fallbackTranslation(chunk, controller.signal, pair)))).join(' '), segmented: chunks.length > 1 }; }
     if (controller.signal.aborted) throw abortError();
     try { if (result.translation || result.expressions) await cacheTranslation(key, JSON.stringify(result)); } catch { result = { ...result, cacheWarning: true }; }
-    return { ...result, provider: config.mode, cached: false, status: 'ready', elapsedMs: Date.now() - started };
+    return { ...result, language: pair.source, provider: config.mode, cached: false, status: 'ready', elapsedMs: Date.now() - started };
   }, priority, controller.signal);
   entry = { controller, subscribers: new Map(), promise }; pending.set(pendingKey, entry);
   const owned = entry; void promise.finally(() => { if (pending.get(pendingKey) === owned) pending.delete(pendingKey); }).catch(() => {});
@@ -108,6 +123,7 @@ export interface BlockTranslationResult {
   translations: Record<string, string>;
   failed: Record<string, string>;
   provider: string;
+  language: LanguageCode;
 }
 
 // translateBlocksRequest 批量翻译带编号的文本块：云端模型一次请求按编号返回，缺失或错位条目自动单独补译；
@@ -126,12 +142,8 @@ export async function translateBlocksRequest(rawUnits: BlockTranslationItem[], s
   if (config.mode === 'off') throw new Error('请先在服务设置中启用翻译');
   if ((config.mode === 'cloud' || config.mode === 'codex-cli') && !await browser.permissions.contains({ origins: [new URL(config.endpoint).origin + '/*'] })) throw new Error('请在服务设置中授权接口访问');
 
-  const cacheKey = (sentence: string) => JSON.stringify([
-    'context-v4-quality', 'zh-CN',
-    new URL(config.endpoint).hostname === 'api.deepseek.com' ? 'thinking-disabled' : 'provider-default',
-    config.mode === 'cloud' && config.protocol === 'responses' ? 'cloud-responses' : config.mode,
-    config.endpoint, config.model, 'translate', sentence, [],
-  ]);
+  const pair = await learningLanguage(units.map(unit => unit.text).join(' '));
+  const cacheKey = (sentence: string) => learningCacheKey(config, pair, 'translate', sentence, []);
 
   const translations: Record<string, string> = {};
   const failed: Record<string, string> = {};
@@ -153,7 +165,7 @@ export async function translateBlocksRequest(rawUnits: BlockTranslationItem[], s
   if (missing.length && config.mode === 'cloud') {
     let batchError: Error | undefined;
     try {
-      const batch = await scheduler.run(() => requestCloudBlocks(config, missing, fetcher, signal), 'foreground', signal);
+      const batch = await scheduler.run(() => requestCloudBlocks(config, missing, fetcher, signal, pair), 'foreground', signal);
       if ('skipped' in batch) throw new Error('请求已跳过，请重试');
       for (const unit of missing) {
         const value = batch[unit.id];
@@ -172,7 +184,7 @@ export async function translateBlocksRequest(rawUnits: BlockTranslationItem[], s
       for (const unit of remaining) {
         if (signal?.aborted) throw abortError();
         try {
-          const single = await learningRequest(unit.text, [], 'translate', 'foreground', signal);
+          const single = await learningRequest(unit.text, [], 'translate', 'foreground', signal, false, undefined, pair);
           if (single.translation) translations[unit.id] = single.translation;
           else failed[unit.id] = '暂没有有效中文译文';
         } catch (error) {
@@ -188,7 +200,7 @@ export async function translateBlocksRequest(rawUnits: BlockTranslationItem[], s
     for (const unit of missing) {
       if (signal?.aborted) throw abortError();
       try {
-        const single = await learningRequest(unit.text, [], 'translate', 'foreground', signal);
+        const single = await learningRequest(unit.text, [], 'translate', 'foreground', signal, false, undefined, pair);
         if (single.translation) translations[unit.id] = single.translation;
         else failed[unit.id] = '暂没有有效中文译文';
       } catch (error) {
@@ -202,5 +214,5 @@ export async function translateBlocksRequest(rawUnits: BlockTranslationItem[], s
     const firstError = Object.values(failed)[0];
     throw new Error(firstError || '暂没有有效中文译文');
   }
-  return { translations, failed, provider: config.mode };
+  return { translations, failed, provider: config.mode, language: pair.source };
 }

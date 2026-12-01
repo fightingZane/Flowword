@@ -4,15 +4,26 @@ using FlowWord.Core;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Navigation;
 using Windows.Storage.Pickers;
 
 namespace FlowWord.UI.Pages;
 
-// WordbookPage 单词本：左边列表，右边详情。顶部搜索与筛选；可改状态、标签、释义，删除可撤销，支持多选批量操作、导入导出备份
+// WordbookPage 单词本：左边列表，右边详情。顶部语言筛选条（默认主学语言，「全部语言」时按语言分组，同一语系相邻）、搜索与筛选；
+// 可改状态、语言、标签、释义，删除可撤销，支持多选批量操作、导入导出备份
 internal sealed class WordbookPage : AppPage
 {
     private const int PageSize = 40;
+    private readonly WrapPanel languageBar = new() { LineSpacing = 6 };
+    private readonly List<(string Code, int Count)> languageCounts = new();
+    private readonly MenuFlyoutSubItem batchLanguage = new() { Text = "语言" };
+    private readonly MenuFlyoutSeparator batchLanguageSeparator = new();
+    private static string language = "";   // 空表示全部语言；静态是为了换主题重建页面后保留
+    private static bool languageChosen;     // 本次运行里手动选过就不再跟随主学语言
+    private bool languageSupported;  // 学习引擎的单词本是否已带语言字段；没有时所有旧词条都按英语
+    private bool guarding;
+    private int bookTotal;
     private readonly TextBox search = new() { PlaceholderText = "搜索词句、译文、标签或来源", MinWidth = 220 };
     private readonly ComboBox kind = Combo("类型", ("", "全部类型"), ("word", "单词"), ("phrase", "短语"), ("sentence", "语句"));
     private readonly ComboBox status = Combo("学习状态", ("", "全部状态"), ("new", "新收藏"), ("learning", "学习中"), ("mastered", "已掌握"));
@@ -41,6 +52,9 @@ internal sealed class WordbookPage : AppPage
         batchStatus = Ui.Button("所选设为…", "", () => { });
         var statusMenu = new MenuFlyout();
         foreach (var (value, label) in new[] { ("new", "新收藏"), ("learning", "学习中"), ("mastered", "已掌握") }) { var item = new MenuFlyoutItem { Text = label }; item.Click += (_, _) => _ = Batch(new JsonObject { ["status"] = value }); statusMenu.Items.Add(item); }
+        statusMenu.Items.Add(batchLanguageSeparator);
+        statusMenu.Items.Add(batchLanguage);
+        statusMenu.Opening += (_, _) => FillBatchLanguages();
         batchStatus.Flyout = statusMenu;
         exportAnki = Ui.Button("导出到 Anki / CSV", "\uE74E", () => { });
         var ankiMenu = new MenuFlyout();
@@ -62,9 +76,11 @@ internal sealed class WordbookPage : AppPage
         commands.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(commands, 1); header.Children.Add(commands);
         var filters = new WrapPanel { LineSpacing = 8 };
         foreach (var element in new FrameworkElement[] { search, kind, status, source, tag, sort }) { element.Margin = new Thickness(0, 0, 8, 0); filters.Children.Add(element); }
+        Ui.AutomationName(languageBar, "语言筛选");
+        var toolbar = Ui.Stack(10, languageBar, filters);
 
         list.ItemTemplate = null;
-        list.SelectionChanged += (_, _) => ShowDetail();
+        list.SelectionChanged += (_, _) => { SkipHeaders(); ShowDetail(); };
         var listHost = new Grid(); listHost.RowDefinitions.Add(new RowDefinition()); listHost.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         listHost.Children.Add(list);
         var pager = Ui.Row(8, previous, pageInfo, next, batchStatus, batchDelete); pager.Margin = new Thickness(0, 8, 0, 0); pageInfo.VerticalAlignment = VerticalAlignment.Center;
@@ -79,10 +95,123 @@ internal sealed class WordbookPage : AppPage
 
         var page = new Grid { Margin = new Thickness(36, 24, 36, 24), RowSpacing = 14 };
         page.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); page.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); page.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        page.Children.Add(header); Grid.SetRow(filters, 1); page.Children.Add(filters); Grid.SetRow(split, 2); page.Children.Add(split);
+        page.Children.Add(header); Grid.SetRow(toolbar, 1); page.Children.Add(toolbar); Grid.SetRow(split, 2); page.Children.Add(split);
         Content = page;
-        App.Engine.Event += value => { if (value["message"]?["type"]?.ToString() == "FLOWWORD_BOOK_CHANGED") DispatcherQueue.TryEnqueue(() => _ = Load(keepSelection: true)); };
+        App.Engine.Event += value => { if (value["message"]?["type"]?.ToString() == "FLOWWORD_BOOK_CHANGED") DispatcherQueue.TryEnqueue(() => _ = Refresh(keepSelection: true)); };
+        // 语言设置变了（范围、主学语言）就重读；只在页面显示时订阅，离开页面后回来由 Shown 重读
+        Action<JsonObject> languageChanged = patch => { if (patch.ContainsKey(LearningLanguages.Key)) DispatcherQueue.TryEnqueue(() => _ = Refresh(keepSelection: true)); };
+        Loaded += (_, _) => App.Settings.Changed += languageChanged;
+        Unloaded += (_, _) => App.Settings.Changed -= languageChanged;
         ShowDetail();
+    }
+
+    private async Task Refresh(bool keepSelection = false) { await LoadSummary(); await Load(keepSelection); }
+
+    // VisibleLanguages 筛选条上出现的语言：语言范围内的，加上单词本里已经有词条的，按固定顺序（同一语系相邻）
+    private List<string> VisibleLanguages()
+    {
+        var codes = LearningLanguages.Enabled.Concat(languageCounts.Where(item => item.Count > 0).Select(item => item.Code)).Distinct();
+        return codes.OrderBy(LearningLanguages.Order).ToList();
+    }
+
+    private bool MultiLanguage => VisibleLanguages().Count > 1;
+    private int CountOf(string code) => languageCounts.FirstOrDefault(item => item.Code == code).Count;
+
+    // BuildLanguageBar 「全部语言」+ 每门语言一个胶囊按钮（带条数），不同语系之间用竖线隔开，末尾是「管理语言」
+    private void BuildLanguageBar()
+    {
+        languageBar.Children.Clear();
+        var visible = VisibleLanguages();
+        languageBar.Visibility = visible.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        if (visible.Count <= 1) return;
+        languageBar.Children.Add(Pill("", "全部语言", bookTotal));
+        string? group = null;
+        foreach (var code in visible)
+        {
+            var info = LearningLanguages.Find(code);
+            if (group is not null && info.Group != group) languageBar.Children.Add(new Border { Width = 1, Height = 20, Background = Ui.Res("DividerStrokeColorDefaultBrush"), Margin = new Thickness(2, 6, 10, 0), VerticalAlignment = VerticalAlignment.Top });
+            group = info.Group;
+            languageBar.Children.Add(Pill(code, info.Name, CountOf(code)));
+        }
+        var manage = Ui.Link("管理语言…", () => App.Shell?.Open("settings", "language"));
+        manage.Margin = new Thickness(0, 4, 0, 0);
+        languageBar.Children.Add(manage);
+    }
+
+    private ToggleButton Pill(string code, string label, int count)
+    {
+        var pill = new ToggleButton
+        {
+            Content = Ui.Row(6, new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center }, new TextBlock { Text = count.ToString(), FontSize = 12, Opacity = 0.72, VerticalAlignment = VerticalAlignment.Center }),
+            IsChecked = code == language,
+            CornerRadius = new CornerRadius(16),
+            Padding = new Thickness(14, 5, 14, 6),
+            Margin = new Thickness(0, 0, 8, 0),
+        };
+        Ui.AutomationName(pill, code.Length == 0 ? "全部语言" : "只看" + label);
+        pill.Click += (_, _) => { languageChosen = true; SelectLanguage(code); };
+        return pill;
+    }
+
+    private void SelectLanguage(string code)
+    {
+        if (code == language) { BuildLanguageBar(); return; }
+        language = code; offset = 0;
+        BuildLanguageBar();
+        _ = Load();
+    }
+
+    // FillBatchLanguages 「所选设为…」菜单里的语言子菜单，只在用到多门语言时出现
+    private void FillBatchLanguages()
+    {
+        batchLanguage.Items.Clear();
+        var multi = MultiLanguage;
+        batchLanguage.Visibility = batchLanguageSeparator.Visibility = multi ? Visibility.Visible : Visibility.Collapsed;
+        if (!multi) return;
+        foreach (var code in VisibleLanguages())
+        {
+            var item = new MenuFlyoutItem { Text = LearningLanguages.Find(code).Name };
+            item.Click += (_, _) => _ = Batch(new JsonObject { ["language"] = code });
+            batchLanguage.Items.Add(item);
+        }
+    }
+
+    // SkipHeaders 分组标题不可选：点到、键盘移到或全选时都把它去掉；只剩标题时改选它下面的第一条
+    private void SkipHeaders()
+    {
+        if (guarding) return;
+        var headers = list.SelectedItems.OfType<ListViewItem>().Where(item => item.Tag is null).ToList();
+        if (headers.Count == 0) return;
+        guarding = true;
+        try
+        {
+            foreach (var header in headers) list.SelectedItems.Remove(header);
+            if (list.SelectedItems.Count == 0)
+            {
+                var index = list.Items.IndexOf(headers[^1]);
+                if (list.Items.Skip(index + 1).OfType<ListViewItem>().FirstOrDefault(item => item.Tag is not null) is { } next) list.SelectedItem = next;
+            }
+        }
+        finally { guarding = false; }
+    }
+
+    // GroupHeader 「全部语言」时每门语言前的分组标题：中文名、本名和这门语言的条数
+    private ListViewItem GroupHeader(string code, bool first)
+    {
+        var info = LearningLanguages.Find(code);
+        var grid = new Grid { ColumnSpacing = 8, Padding = new Thickness(4, first ? 2 : 14, 4, 4), BorderBrush = Ui.Res("DividerStrokeColorDefaultBrush"), BorderThickness = new Thickness(0, 0, 0, 1) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var name = Ui.Text(info.Name, 14, FontWeights.SemiBold, Ui.Accent, wrap: false);
+        var native = Ui.Caption(info.Native); native.VerticalAlignment = VerticalAlignment.Center;
+        var count = Ui.Caption($"{CountOf(code)} 条"); count.VerticalAlignment = VerticalAlignment.Center;
+        grid.Children.Add(name);
+        Grid.SetColumn(native, 1); grid.Children.Add(native);
+        Grid.SetColumn(count, 2); grid.Children.Add(count);
+        var item = new ListViewItem { Content = grid, Tag = null, IsHitTestVisible = false, IsTabStop = false, MinHeight = 0, Padding = new Thickness(12, 0, 12, 0), HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        Ui.AutomationName(item, $"{info.Name}分组");
+        return item;
     }
 
     private static ComboBox Combo(string name, params (string Value, string Label)[] options)
@@ -95,15 +224,32 @@ internal sealed class WordbookPage : AppPage
 
     private static string Value(ComboBox box) => (box.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "";
 
-    public override void Shown(object? parameter) { _ = LoadSummary(); _ = Load(); }
+    public override void Shown(object? parameter)
+    {
+        if (parameter is string code && (code.Length == 0 || LearningLanguages.Known(code))) { language = code; languageChosen = true; offset = 0; }
+        _ = Refresh();
+    }
 
-    // LoadSummary 读取总数、来源与标签，用于头部统计和筛选下拉
+    // LoadSummary 读取总数、各语言条数、来源与标签，用于头部统计、语言筛选条和筛选下拉；
+    // 没手动选过语言时默认筛主学语言（只用到一门语言时不筛）
     private async Task LoadSummary()
     {
         var result = await App.Engine.Send(new JsonObject { ["type"] = "FLOWWORD_BOOK_SUMMARY" });
         if (result["ok"]?.GetValue<bool>() != true) return;
         var counts = result["counts"] as JsonObject;
-        summary.Text = $"共 {result["total"]} 条 · 单词 {counts?["word"] ?? 0} · 短语 {counts?["phrase"] ?? 0} · 语句 {counts?["sentence"] ?? 0}";
+        bookTotal = result["total"]?.GetValue<int>() ?? 0;
+        summary.Text = $"共 {bookTotal} 条 · 单词 {counts?["word"] ?? 0} · 短语 {counts?["phrase"] ?? 0} · 语句 {counts?["sentence"] ?? 0}";
+        languageCounts.Clear();
+        languageSupported = result["languages"] is JsonArray;
+        if (result["languages"] is JsonArray languages)
+            foreach (var item in languages.OfType<JsonObject>())
+                if (item["code"]?.ToString() is { } code && LearningLanguages.Known(code)) languageCounts.Add((code, item["count"]?.GetValue<int>() ?? 0));
+        if (!languageSupported && bookTotal > 0) languageCounts.Add(("en", bookTotal));
+        var visible = VisibleLanguages();
+        if (visible.Count <= 1) language = "";
+        else if (!languageChosen) language = visible.Contains(LearningLanguages.Primary) ? LearningLanguages.Primary : "";
+        else if (language.Length > 0 && !visible.Contains(language)) language = "";
+        BuildLanguageBar();
         Refill(source, (result["sources"] as JsonArray)?.OfType<JsonObject>().Select(item => (item["id"]?.ToString() ?? "", $"{item["title"]} ({item["count"]})")) ?? []);
         Refill(tag, (result["tags"] as JsonArray)?.Select(item => (item?.ToString() ?? "", item?.ToString() ?? "")) ?? []);
     }
@@ -116,22 +262,38 @@ internal sealed class WordbookPage : AppPage
         box.SelectedItem = box.Items.OfType<ComboBoxItem>().FirstOrDefault(item => item.Tag?.ToString() == selected) ?? box.Items[0];
     }
 
-    // Load 按当前筛选读取一页条目
+    // Load 按当前筛选读取一页条目；「全部语言」且用到多门语言时按语言分组（引擎按语言顺序排，本页再稳定排一次），每组前加标题
     private async Task Load(bool keepSelection = false)
     {
         var selectedId = (list.SelectedItem as ListViewItem)?.Tag?.ToString();
+        var grouped = language.Length == 0 && MultiLanguage;
         var query = new JsonObject { ["search"] = search.Text.Trim(), ["kind"] = Value(kind), ["status"] = Value(status), ["tag"] = Value(tag), ["sort"] = Value(sort), ["offset"] = offset, ["limit"] = PageSize };
         if (Value(source) is { Length: > 0 } sourceId) query["sourceId"] = sourceId;
-        var result = await App.Engine.Send(new JsonObject { ["type"] = "FLOWWORD_BOOK_QUERY", ["query"] = query });
+        if (language.Length > 0) query["language"] = language;
+        if (grouped) query["groupByLanguage"] = true;
+        JsonObject result;
+        if (!languageSupported && language.Length > 0 && language != "en") result = new JsonObject { ["ok"] = true, ["total"] = 0, ["entries"] = new JsonArray() };   // 引擎还没有语言字段时旧词条都是英语
+        else result = await App.Engine.Send(new JsonObject { ["type"] = "FLOWWORD_BOOK_QUERY", ["query"] = query });
         if (result["ok"]?.GetValue<bool>() != true) { App.Shell?.Notice(result["error"]?.ToString() ?? "读取单词本失败", true); return; }
         total = result["total"]?.GetValue<int>() ?? 0;
         entries.Clear(); entries.AddRange((result["entries"] as JsonArray)?.OfType<JsonObject>() ?? []);
+        if (grouped)
+        {
+            var ordered = entries.OrderBy(entry => LearningLanguages.Order(LearningLanguages.EntryLanguage(entry))).ToList();
+            entries.Clear(); entries.AddRange(ordered);
+        }
         list.Items.Clear();
-        foreach (var entry in entries) list.Items.Add(Row(entry));
+        string? current = null;
+        foreach (var entry in entries)
+        {
+            var code = LearningLanguages.EntryLanguage(entry);
+            if (grouped && code != current) { list.Items.Add(GroupHeader(code, current is null)); current = code; }
+            list.Items.Add(Row(entry));
+        }
         pageInfo.Text = total == 0 ? "没有符合条件的条目" : $"{offset + 1}–{Math.Min(total, offset + PageSize)} / {total}";
         previous.IsEnabled = offset > 0; next.IsEnabled = offset + PageSize < total;
         if (keepSelection && selectedId is not null) list.SelectedItem = list.Items.OfType<ListViewItem>().FirstOrDefault(item => item.Tag?.ToString() == selectedId);
-        if (list.SelectedItem is null && list.Items.Count > 0) list.SelectedIndex = 0;
+        if (list.SelectedItem is null && list.Items.OfType<ListViewItem>().FirstOrDefault(item => item.Tag is not null) is { } first) list.SelectedItem = first;
         ShowDetail();
     }
 
@@ -161,19 +323,33 @@ internal sealed class WordbookPage : AppPage
         if (many) { detail.Children.Add(Ui.Subtitle($"已选 {list.SelectedItems.Count} 条")); detail.Children.Add(Ui.Body2("可以批量导出到 Anki、设置状态或删除。按住 Ctrl 或 Shift 点击可以继续多选。")); return; }
         if (Selected is not { } entry)
         {
+            if (total == 0 && bookTotal > 0 && language.Length > 0 && search.Text.Length == 0)
+            {
+                var name = LearningLanguages.Find(language).Name;
+                detail.Children.Add(Ui.Subtitle($"还没有{name}词条"));
+                detail.Children.Add(Ui.Body2($"在{name}网页、视频或任何程序里划词、框选后点「加入」，就会收进这里。语言认错的词条可以在详情里改。"));
+                detail.Children.Add(Ui.Link("查看全部语言 →", () => { languageChosen = true; SelectLanguage(""); }));
+                return;
+            }
             detail.Children.Add(Ui.Subtitle(total == 0 && search.Text.Length == 0 ? "单词本还是空的" : "选择左侧一条查看详情"));
             detail.Children.Add(Ui.Body2(total == 0 ? "在查词页、框选结果卡、学习浏览器的视频或划词卡里点「加入」，收藏的词句会出现在这里，并按记忆曲线安排复习。" : "点击条目查看释义、来源语境，也可以编辑或删除。"));
             return;
         }
         var text = entry["text"]?.ToString() ?? "";
+        var entryLanguage = LearningLanguages.EntryLanguage(entry);
         detail.Children.Add(Ui.Row(10, Ui.Text(text, 24, FontWeights.SemiBold), Ui.IconButton("", "朗读 " + text, () => Speech.Speak(text))));
         var meaning = new TextBox { Text = entry["translation"]?.ToString() ?? "", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Header = "释义", MinHeight = 64 };
-        var part = new TextBox { Text = entry["partOfSpeech"]?.ToString() ?? "", Header = "词性 / 分类" };
+        var part = new TextBox { Text = entry["partOfSpeech"]?.ToString() ?? "", Header = "词性 / 分类", MinWidth = 140 };
         var tags = new TextBox { Text = string.Join("，", (entry["tags"] as JsonArray)?.Select(item => item?.ToString()) ?? []), Header = "标签（用逗号分隔）" };
         var state = Combo("学习状态", ("new", "新收藏"), ("learning", "学习中"), ("mastered", "已掌握")); state.Header = "学习状态";
         state.SelectedItem = state.Items.OfType<ComboBoxItem>().FirstOrDefault(item => item.Tag?.ToString() == (entry["status"]?.ToString() ?? "new")) ?? state.Items[0];
-        detail.Children.Add(meaning); detail.Children.Add(Ui.Row(8, state, part)); detail.Children.Add(tags);
-        detail.Children.Add(Ui.Row(8, Ui.Button("保存修改", "", () => _ = SaveEdits(entry, meaning.Text, part.Text, tags.Text, Value(state)), accent: true), Ui.Button("删除", "", () => _ = Delete(entry))));
+        // 语言：只在用到多门语言（或这条不是英语）时出现，用来改正认错的语言
+        var languageBox = Combo("词条语言", VisibleLanguages().Append(entryLanguage).Distinct().OrderBy(LearningLanguages.Order).Select(code => (code, LearningLanguages.Find(code).Name)).ToArray()); languageBox.Header = "语言";
+        languageBox.SelectedItem = languageBox.Items.OfType<ComboBoxItem>().FirstOrDefault(item => item.Tag?.ToString() == entryLanguage) ?? languageBox.Items[0];
+        var editable = new WrapPanel { LineSpacing = 8 };
+        foreach (var element in MultiLanguage || entryLanguage != "en" ? new FrameworkElement[] { state, languageBox, part } : new FrameworkElement[] { state, part }) { element.Margin = new Thickness(0, 0, 8, 0); editable.Children.Add(element); }
+        detail.Children.Add(meaning); detail.Children.Add(editable); detail.Children.Add(tags);
+        detail.Children.Add(Ui.Row(8, Ui.Button("保存修改", "", () => _ = SaveEdits(entry, meaning.Text, part.Text, tags.Text, Value(state), Value(languageBox)), accent: true), Ui.Button("删除", "", () => _ = Delete(entry))));
         var review = entry["review"] as JsonObject;
         if (review is not null) detail.Children.Add(Ui.Caption($"下次复习：{DateTimeOffset.FromUnixTimeMilliseconds(review["dueAt"]?.GetValue<long>() ?? 0).LocalDateTime:M月d日} · 已复习 {review["repetitions"]} 次"));
         var contexts = Ui.Stack(8, Ui.Strong("来源语境"), Ui.Caption("读取中…"));
@@ -197,10 +373,12 @@ internal sealed class WordbookPage : AppPage
         }
     }
 
-    private async Task SaveEdits(JsonObject entry, string meaning, string part, string tagText, string state)
+    private async Task SaveEdits(JsonObject entry, string meaning, string part, string tagText, string state, string entryLanguage)
     {
         var tags = new JsonArray(tagText.Split(new[] { ',', '，', '、' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct().Select(item => (JsonNode)JsonValue.Create(item)!).ToArray());
-        var patch = await App.Engine.Send(new JsonObject { ["type"] = "FLOWWORD_BOOK_BATCH", ["ids"] = new JsonArray(entry["id"]!.DeepClone()), ["patch"] = new JsonObject { ["partOfSpeech"] = part.Trim().Length > 0 ? part.Trim() : "未分类", ["tags"] = tags, ["status"] = state } });
+        var changes = new JsonObject { ["partOfSpeech"] = part.Trim().Length > 0 ? part.Trim() : "未分类", ["tags"] = tags, ["status"] = state };
+        if (LearningLanguages.Known(entryLanguage) && entryLanguage != LearningLanguages.EntryLanguage(entry)) changes["language"] = entryLanguage;   // 只在改了语言时才发，引擎据此换到对应语言分组
+        var patch = await App.Engine.Send(new JsonObject { ["type"] = "FLOWWORD_BOOK_BATCH", ["ids"] = new JsonArray(entry["id"]!.DeepClone()), ["patch"] = changes });
         if (patch["ok"]?.GetValue<bool>() != true) { App.Shell?.Notice(patch["error"]?.ToString() ?? "保存失败", true); return; }
         if (meaning.Trim() != (entry["translation"]?.ToString() ?? "").Trim())
         {

@@ -14,7 +14,7 @@ internal static partial class Win32
     public const int SRCCOPY = 0x00CC0020, CAPTUREBLT = 0x40000000;
     public const int GWL_STYLE = -16, GWL_EXSTYLE = -20, WS_EX_TOOLWINDOW = 0x80, WS_EX_TOPMOST = 0x8, WS_EX_NOACTIVATE = 0x08000000, WS_EX_LAYERED = 0x80000;
     public const int WS_CAPTION = 0x00C00000, WS_THICKFRAME = 0x00040000, WS_BORDER = 0x00800000, WS_DLGFRAME = 0x00400000, WS_POPUP = unchecked((int)0x80000000);
-    public const uint SWP_NOSIZE = 1, SWP_NOMOVE = 2, SWP_NOZORDER = 4, SWP_NOACTIVATE = 0x10, SWP_FRAMECHANGED = 0x20, SWP_SHOWWINDOW = 0x40;
+    public const uint SWP_NOSIZE = 1, SWP_NOMOVE = 2, SWP_NOZORDER = 4, SWP_NOACTIVATE = 0x10, SWP_FRAMECHANGED = 0x20, SWP_SHOWWINDOW = 0x40, SWP_NOSENDCHANGING = 0x0400;
     public static readonly IntPtr HWND_TOPMOST = new(-1);
     public const uint MONITOR_DEFAULTTONEAREST = 2;
 
@@ -77,6 +77,7 @@ internal static partial class Win32
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
     [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr hwnd, out RECT rect);
     [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr hwnd, ref POINT point);
+    [DllImport("user32.dll")] public static extern bool ScreenToClient(IntPtr hwnd, ref POINT point);
     [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
     [DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint action, uint param, out bool value, uint winIni);
 
@@ -265,4 +266,7 @@ internal static partial class Win32
         ReleaseCapture();
         SendMessage(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, IntPtr.Zero);
     }
+
+    // PrimaryMouseButton 返回主键的物理虚拟键码，兼容鼠标左右键互换
+    public static int PrimaryMouseButton() => GetSystemMetrics(23) != 0 ? 0x02 : 0x01;   // SM_SWAPBUTTON，VK_RBUTTON，VK_LBUTTON
 }

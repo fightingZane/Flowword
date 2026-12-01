@@ -329,7 +329,7 @@ export default defineContentScript({
     }
 
     // renderSelection 刷新普通网页选区组件，无参数，不依赖视频存在，不传递模型密钥
-    function renderSelection() { selectionRoot?.render(<SelectionApp enabled={settings.enabled} selectionEnabled={settings.selection?.enabled !== false} hoverEnabled={settings.selection?.hoverEnabled === true} hoverModifier={settings.selection?.hoverModifier} hoverPanel={settings.selection?.hoverPanel} autoTranslate={settings.selection?.autoTranslate === true} fixedAutoTranslate={settings.selection?.fixedAutoTranslate === true} pageUrl={selectionPageUrl} fontSize={settings.selection?.fontSize ?? DEFAULT_SELECTION.fontSize} theme={settings.selection?.theme ?? DEFAULT_SELECTION.theme} requestedPanel={selectionPanel} />); }
+    function renderSelection() { selectionRoot?.render(<SelectionApp enabled={settings.enabled} selectionEnabled={settings.selection?.enabled !== false} hoverEnabled={settings.selection?.hoverEnabled === true} hoverModifier={settings.selection?.hoverModifier} hoverPanel={settings.selection?.hoverPanel} autoTranslate={settings.selection?.autoTranslate === true} fixedAutoTranslate={settings.selection?.fixedAutoTranslate === true} pageUrl={selectionPageUrl} fontSize={settings.selection?.fontSize ?? DEFAULT_SELECTION.fontSize} theme={settings.selection?.theme ?? DEFAULT_SELECTION.theme} languageSettings={settings.language} requestedPanel={selectionPanel} />); }
 
     // intensiveAction 按用户action控制当前句精听，rate只用于本次循环，不调用额外模型
     // DOM每轮重新确认边界，无法确认时退出并归还控制权，不能用捕获时刻当作句末

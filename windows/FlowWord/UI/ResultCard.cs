@@ -11,6 +11,7 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.UI.Xaml.Shapes;
 using Windows.Foundation;
+using Windows.Graphics;
 
 namespace FlowWord.UI;
 
@@ -29,10 +30,14 @@ internal sealed class ResultCard : Window
     private readonly ToggleButton pin = new() { Padding = new Thickness(7), MinWidth = 0 };
     private readonly Border tools = new() { CornerRadius = new CornerRadius(6), Padding = new Thickness(2), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 6, 6, 0), Opacity = 0 };
     private bool shown, pinned, userSized, sizing, fitQueued;
-    private uint? movePointerId;
-    private Win32.POINT moveCursorStart;
-    private Win32.RECT moveWindowStart;
     private bool fitAfterMove;
+    private uint? movePointerId;
+    private int moveButton;
+    private Win32.POINT moveOffset;
+    private Win32.POINT movePosition;
+    private bool nativeMoving, nativeCaption;
+    private RectInt32 captionBounds, captionControls, figureBounds;
+    private double captionScale;
     private readonly TaskCompletionSource ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public Task Ready => ready.Task;
     public string RecognizedText => view.Text;
@@ -70,15 +75,15 @@ internal sealed class ResultCard : Window
         figure.PointerEntered += (_, _) => tools.Opacity = 1; figure.PointerExited += (_, _) => tools.Opacity = pinned ? 1 : 0;
         picture.PointerPressed += (_, args) =>
         {
-            if (args.Pointer.PointerDeviceType != PointerDeviceType.Mouse && args.GetCurrentPoint(picture).Properties.IsLeftButtonPressed)
+            if (!nativeCaption && args.Pointer.PointerDeviceType != PointerDeviceType.Mouse && args.GetCurrentPoint(picture).Properties.IsLeftButtonPressed)
                 Win32.BeginDrag(hwnd);
         };
         root.Children.Add(figure);
         root.PointerPressed += (_, args) => BeginMove(args, figure);
-        root.PointerMoved += (_, args) => MoveCard(args);
-        root.PointerReleased += (_, args) => { if (!args.GetCurrentPoint(root).Properties.IsLeftButtonPressed) EndMove(args); };
-        root.PointerCanceled += (_, args) => EndMove(args);
-        root.PointerCaptureLost += (_, args) => EndMove(args);
+        root.PointerMoved += (_, args) => TrackMove(args);
+        root.PointerReleased += (_, args) => { if (!args.GetCurrentPoint(root).Properties.IsLeftButtonPressed) EndTrackedMove(args); };
+        root.PointerCanceled += (_, args) => EndTrackedMove(args);
+        root.PointerCaptureLost += (_, args) => EndTrackedMove(args);
         view.Body.Padding = new Thickness(14, 10, 14, 12);
         scroller.Content = view.Body; Grid.SetRow(scroller, 1); root.Children.Add(scroller);
         var bottom = new Grid { Padding = new Thickness(12, 8, 4, 6), BorderBrush = Ui.CardStroke, BorderThickness = new Thickness(0, 1, 0, 0) };
@@ -89,55 +94,141 @@ internal sealed class ResultCard : Window
         Grid.SetRow(bottom, 2); root.Children.Add(bottom);
         root.KeyDown += (_, args) => { if (args.Key == Windows.System.VirtualKey.Escape && !view.Editing) Close(); };
         Content = root;
+        ConfigureNativeCaption(figure);
         Activated += (_, args) => { if (args.WindowActivationState == WindowActivationState.Deactivated && shown && !pinned) Close(); };
-        Closed += (_, _) => { open.Remove(this); view.Cancel(); };
+        Closed += (_, _) => { shown = false; movePointerId = null; open.Remove(this); view.Cancel(); };
         AppWindow.Changed += (_, args) => { if (args.DidSizeChange && shown && !sizing) userSized = true; };
         view.Changed += QueueFit;
         view.Body.SizeChanged += (_, _) => QueueFit(); view.Footer.SizeChanged += (_, _) => QueueFit();
         view.Render();
     }
 
-    // BeginMove 仅接受顶部图片区域和留白的鼠标左键按下，并记下鼠标与窗口的屏幕坐标
+    // ConfigureNativeCaption 把顶部区域登记为系统标题栏，按钮继续接收原有的客户区输入
+    private void ConfigureNativeCaption(FrameworkElement figure)
+    {
+        var input = InputNonClientPointerSource.GetForWindowId(AppWindow.Id);
+        if (input is null) return;
+        root.Loaded += (_, _) =>
+        {
+            root.XamlRoot.Changed += (xamlRoot, _) =>
+            {
+                if (xamlRoot.RasterizationScale != captionScale) UpdateNativeCaption(input, figure);
+            };
+            UpdateNativeCaption(input, figure);
+        };
+        root.SizeChanged += (_, _) => UpdateNativeCaption(input, figure);
+        figure.SizeChanged += (_, _) => UpdateNativeCaption(input, figure);
+        tools.SizeChanged += (_, _) => UpdateNativeCaption(input, figure);
+        input.PointerEntered += (_, _) => UpdateCaptionHover();
+        input.PointerMoved += (_, _) => UpdateCaptionHover();
+        input.PointerExited += (_, _) => UpdateCaptionHover();
+        input.EnteredMoveSize += (_, _) => nativeMoving = true;
+        input.ExitedMoveSize += (_, _) =>
+        {
+            nativeMoving = false;
+            UpdateCaptionHover();
+            CompleteDeferredFit();
+        };
+    }
+
+    // UpdateNativeCaption 按当前 DPI 更新拖动区域，保留顶部按钮的位置和尺寸
+    private void UpdateNativeCaption(InputNonClientPointerSource input, FrameworkElement figure)
+    {
+        if (root.XamlRoot is not { } xamlRoot || root.ActualWidth <= 0 || figure.ActualHeight <= 0) return;
+        var dpi = xamlRoot.RasterizationScale;
+        captionScale = dpi;
+        var figureRect = figure.TransformToVisual(root).TransformBounds(new Rect(0, 0, figure.ActualWidth, figure.ActualHeight));
+        var toolsRect = tools.TransformToVisual(root).TransformBounds(new Rect(0, 0, tools.ActualWidth, tools.ActualHeight));
+        figureBounds = ToPixels(figureRect, dpi);
+        var caption = ToPixels(new Rect(0, 0, root.ActualWidth, figureRect.Bottom), dpi);
+        var controls = ToPixels(toolsRect, dpi);
+        if (nativeCaption && caption.Equals(captionBounds) && controls.Equals(captionControls)) return;
+        // 划开按钮矩形，从系统拖动区中排除按钮；原有点击与悬停事件继续由 WinUI 处理
+        var top = Math.Clamp(controls.Y, 0, caption.Height);
+        var bottom = Math.Clamp(controls.Y + controls.Height, top, caption.Height);
+        var left = Math.Clamp(controls.X, 0, caption.Width);
+        var right = Math.Clamp(controls.X + controls.Width, left, caption.Width);
+        RectInt32[] regions =
+        [
+            new(0, 0, caption.Width, top),
+            new(0, top, left, bottom - top),
+            new(right, top, caption.Width - right, bottom - top),
+            new(0, bottom, caption.Width, caption.Height - bottom)
+        ];
+        input.SetRegionRects(NonClientRegionKind.Caption, regions.Where(rect => rect.Width > 0 && rect.Height > 0).ToArray());
+        captionBounds = caption;
+        captionControls = controls;
+        nativeCaption = true;
+    }
+
+    private static RectInt32 ToPixels(Rect rect, double dpi)
+    {
+        var left = (int)Math.Round(rect.Left * dpi);
+        var top = (int)Math.Round(rect.Top * dpi);
+        return new RectInt32(left, top, (int)Math.Round(rect.Right * dpi) - left, (int)Math.Round(rect.Bottom * dpi) - top);
+    }
+
+    // UpdateCaptionHover 同步系统标题栏区域的悬停状态，保持原有工具按钮显隐
+    private void UpdateCaptionHover()
+    {
+        if (!shown || nativeMoving || !Win32.GetCursorPos(out var cursor) || !Win32.ScreenToClient(hwnd, ref cursor)) return;
+        var hover = cursor.X >= figureBounds.X && cursor.X < figureBounds.X + figureBounds.Width &&
+            cursor.Y >= figureBounds.Y && cursor.Y < figureBounds.Y + figureBounds.Height;
+        var opacity = hover || pinned ? 1 : 0;
+        if (tools.Opacity != opacity) tools.Opacity = opacity;
+    }
+
+    // BeginMove 主键按下时捕获鼠标，并记录抓取点相对窗口的偏移
     private void BeginMove(PointerRoutedEventArgs args, FrameworkElement figure)
     {
-        if (movePointerId.HasValue || args.Pointer.PointerDeviceType != PointerDeviceType.Mouse) return;
+        if (!shown || nativeCaption || movePointerId.HasValue || args.Pointer.PointerDeviceType != PointerDeviceType.Mouse) return;
         var point = args.GetCurrentPoint(figure);
         if (point.Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed || point.Position.Y >= figure.ActualHeight) return;
         var toolsPoint = args.GetCurrentPoint(tools).Position;
         if (toolsPoint.X >= 0 && toolsPoint.X < tools.ActualWidth && toolsPoint.Y >= 0 && toolsPoint.Y < tools.ActualHeight) return;
-        if (!Win32.GetCursorPos(out moveCursorStart) || !Win32.GetWindowRect(hwnd, out moveWindowStart) || !root.CapturePointer(args.Pointer)) return;
+        var button = Win32.PrimaryMouseButton();
+        if (!Win32.KeyDown(button) || !Win32.GetCursorPos(out var pressedAt) ||
+            !Win32.GetWindowRect(hwnd, out var rect) || !root.CapturePointer(args.Pointer)) return;
         movePointerId = args.Pointer.PointerId;
+        moveButton = button;
+        moveOffset = new Win32.POINT { X = rect.Left - pressedAt.X, Y = rect.Top - pressedAt.Y };
+        movePosition = new Win32.POINT { X = rect.Left, Y = rect.Top };
         args.Handled = true;
     }
 
-    // MoveCard 用鼠标在屏幕上的位移调整窗口位置，保留抓住时的相对偏移
-    private void MoveCard(PointerRoutedEventArgs args)
+    // TrackMove 只在主键仍按住时移动，跳过重复坐标和位置预变更通知
+    private void TrackMove(PointerRoutedEventArgs args)
     {
         if (movePointerId != args.Pointer.PointerId) return;
-        if (!args.GetCurrentPoint(root).Properties.IsLeftButtonPressed)
+        if (!args.GetCurrentPoint(root).Properties.IsLeftButtonPressed || !Win32.KeyDown(moveButton))
         {
-            EndMove(args);
+            EndTrackedMove(args);
             return;
         }
-        if (!Win32.GetCursorPos(out var cursor)) return;
-        Win32.SetWindowPos(hwnd, IntPtr.Zero,
-            moveWindowStart.Left + cursor.X - moveCursorStart.X,
-            moveWindowStart.Top + cursor.Y - moveCursorStart.Y, 0, 0,
-            Win32.SWP_NOSIZE | Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE);
         args.Handled = true;
+        if (!Win32.GetCursorPos(out var cursor)) return;
+        var x = cursor.X + moveOffset.X;
+        var y = cursor.Y + moveOffset.Y;
+        if (x == movePosition.X && y == movePosition.Y) return;
+        if (Win32.SetWindowPos(hwnd, IntPtr.Zero, x, y, 0, 0,
+            Win32.SWP_NOSIZE | Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE | Win32.SWP_NOSENDCHANGING))
+            movePosition = new Win32.POINT { X = x, Y = y };
     }
 
-    // EndMove 松开左键、取消或失去捕获时结束拖动，再处理拖动期间积压的布局更新
-    private void EndMove(PointerRoutedEventArgs args)
+    // EndTrackedMove 松手或丢失捕获时结束拖动，再处理积压的自动调整尺寸请求
+    private void EndTrackedMove(PointerRoutedEventArgs args)
     {
         if (movePointerId != args.Pointer.PointerId) return;
         movePointerId = null;
         root.ReleasePointerCapture(args.Pointer);
-        if (fitAfterMove)
-        {
-            fitAfterMove = false;
-            QueueFit();
-        }
+        CompleteDeferredFit();
+    }
+
+    private void CompleteDeferredFit()
+    {
+        if (!fitAfterMove) return;
+        fitAfterMove = false;
+        QueueFit();
     }
 
     private void SetPinned(bool value)
@@ -174,6 +265,19 @@ internal sealed class ResultCard : Window
         OcrLayoutResult? chosen = null;
         try
         {
+            if (!LearningLanguageDetector.EnglishOnly(LearningLanguages.Enabled))
+            {
+                var configured = await OcrService.RecognizeConfigured(pixels, pixelWidth, pixelHeight);
+                var recognized = configured.Text.Trim();
+                HostCommands.LastRecognition = recognized;
+                if (view.Source is { } captureSource && recognized.Length > 0) _ = captureSource.Record(recognized);
+                if (!view.Editing)
+                {
+                    if (recognized.Length == 0) view.SetEmpty("");
+                    else view.SetLayout(configured, false);
+                }
+                return;
+            }
             var hasEnglish = OcrService.HasEnglish;
             var windows = OcrService.RecognizeStructured(pixels, pixelWidth, pixelHeight);
             var english = hasEnglish ? null : OcrService.StartEnglishReview(pixels, pixelWidth, pixelHeight);
@@ -202,8 +306,11 @@ internal sealed class ResultCard : Window
             }
         }
         catch (Exception failure) { if (chosen is null) view.SetEmpty("识别失败：" + failure.Message); }
-        ready.TrySetResult();
-        if (view.IsReady && App.Settings.Flag("flowword.onlineTranslation.v1") && App.Settings.Get("flowword.image.settings.v1")?["autoTranslate"]?.GetValue<bool>() != false) await view.Translate();
+        finally
+        {
+            ready.TrySetResult();
+            if (view.IsReady && App.Settings.Flag("flowword.onlineTranslation.v1") && App.Settings.Get("flowword.image.settings.v1")?["autoTranslate"]?.GetValue<bool>() != false) await view.Translate();
+        }
     }
 
     // Reveal 交接时显示本卡，并从图片下沿向下展开
@@ -236,7 +343,7 @@ internal sealed class ResultCard : Window
     private void Fit()
     {
         if (userSized) return;
-        if (movePointerId.HasValue)
+        if (nativeMoving || movePointerId.HasValue)
         {
             fitAfterMove = true;
             return;

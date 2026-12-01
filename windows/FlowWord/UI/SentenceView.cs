@@ -12,7 +12,7 @@ namespace FlowWord.UI;
 
 // SentenceView 是框选卡、字幕卡、划词卡共用的学习内容：支持按块保留格式（标题、列表层级、代码行）与段落对照视图。
 // 短句沿用「上原文、下译文」；切出 2 组及以上时默认对照，顶部可切换「对照 / 仅原文 / 仅译文」并记住手动选择
-internal sealed class SentenceView
+internal sealed class SentenceView : ICardContent
 {
     public const string CaptureDisplayKey = "flowword.captureDisplay.v1";
 
@@ -252,7 +252,8 @@ internal sealed class SentenceView
             foreach (var item in expressions.OfType<JsonObject>())
             {
                 var expressionText = item["text"]?.ToString() ?? "";
-                Body.Children.Add(LearningViews.ExpressionCard(item, saved.Contains(expressionText) ? "saved" : "new", saved.Contains(expressionText), () => Save(expressionText, item["meaning"]?.ToString() ?? "", item["kind"]?.ToString() == "word" ? "word" : "phrase", item["partOfSpeech"]?.ToString() ?? "未分类")));
+                Body.Children.Add(LearningViews.ExpressionCard(item, saved.Contains(expressionText) ? "saved" : "new", saved.Contains(expressionText), () => Save(expressionText, item["meaning"]?.ToString() ?? "", item["kind"]?.ToString() == "word" ? "word" : "phrase", item["partOfSpeech"]?.ToString() ?? "未分类"),
+                    () => AskCard.OpenFrom(Body, expressionText, AskCard.SentenceAround(Context.Length > 0 ? Context : text, expressionText), Source)));
             }
             if (explaining) Body.Children.Add(Ui.Caption("正在补充重点表达…"));
             if (!editing && text.Length > 0 && text.Length <= 1500)
@@ -401,14 +402,14 @@ internal sealed class SentenceView
                     row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                     var bullet = Ui.Text(unit.Marker ?? "•", FontSize, FontWeights.SemiBold, Ui.Secondary, wrap: false);
                     row.Children.Add(bullet);
-                    var content = LearningViews.Sentence(unit.Text, marks, FontSize - 1, null, word => ShowWord(word));
+                    var content = LearningViews.Sentence(unit.Text, marks, FontSize - 1, null, word => ShowWord(word, unit.Text));
                     Grid.SetColumn(content, 1); row.Children.Add(content);
                     blockPanel.Children.Add(row);
                 }
                 else
                 {
                     var size = unit.Kind == "heading" ? FontSize + 1 : FontSize - 1;
-                    blockPanel.Children.Add(LearningViews.Sentence(unit.Text, marks, size, null, word => ShowWord(word)));
+                    blockPanel.Children.Add(LearningViews.Sentence(unit.Text, marks, size, null, word => ShowWord(word, unit.Text)));
                 }
             }
 
@@ -518,14 +519,15 @@ internal sealed class SentenceView
         return new Border { Child = Ui.Stack(2, hint, turnOn), Padding = new Thickness(10, 6, 10, 6), CornerRadius = new CornerRadius(6), Background = Ui.Subtle };
     }
 
-    // ShowWord 点原文单词时打开完整查词视图，可直接加入单词本
-    private void ShowWord(string word)
+    // ShowWord 点原文单词时打开完整查词视图，可直接加入单词本或交给 AI 讲解；sentence 是单词所在的段落，省略时用整段原文
+    private void ShowWord(string word, string? sentence = null)
     {
         wordFlyout?.Hide();
         var version = textVersion;
         var active = true;
         var panel = LearningViews.WordDetails(word, (value, meaning, kind) =>
-            version == textVersion ? Save(value, meaning, kind, "未分类") : Task.FromResult(false), () => active && version == textVersion, compact: true);
+            version == textVersion ? Save(value, meaning, kind, "未分类") : Task.FromResult(false), () => active && version == textVersion, compact: true,
+            ask: value => { wordFlyout?.Hide(); AskCard.OpenFrom(Body, value, AskCard.SentenceAround(sentence ?? (Context.Length > 0 ? Context : text), value), Source); });
         var flyout = new Flyout { Content = new ScrollViewer { Content = panel, Width = 320, MaxHeight = 420, HorizontalScrollMode = ScrollMode.Disabled } };
         flyout.Closed += (_, _) => { active = false; if (wordFlyout == flyout) wordFlyout = null; };
         wordFlyout = flyout;

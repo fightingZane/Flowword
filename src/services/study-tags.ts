@@ -122,6 +122,7 @@ async function inferTargetExams(): Promise<string[]> {
     const entries = await allEntries();
     const counts = new Map<string, number>();
     for (const item of entries) {
+      if ((item.language ?? 'en') !== 'en') continue;
       for (const tag of item.examTags ?? []) {
         if (TARGET_EXAMS.includes(tag)) counts.set(tag, (counts.get(tag) ?? 0) + 1);
       }
@@ -147,6 +148,7 @@ async function isPhrasalVerb(text: string): Promise<boolean> {
 
 // recommendStudyTags 按词条结构、来源与 ECDICT 考试词表即时推荐考点并附理由；完全本机运行
 export async function recommendStudyTags(entry: Partial<WordbookEntry>): Promise<Record<string, string>> {
+  if ((entry.language ?? 'en') !== 'en') return {};
   const settings = await studyTagSettings();
   if (!settings.enabled) return {};
   const text = typeof entry.text === 'string' ? entry.text.trim().slice(0, 2000) : '';

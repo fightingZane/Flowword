@@ -28,6 +28,7 @@ npm run native:publish
 | `FlowWord/UI/BallWindow.cs` | 悬浮球：点击不抢焦点；左键暂停并翻译字幕、右键系统菜单、拖动吸边、跨显示器保持尺寸、待复习角标 |
 | `FlowWord/UI/SubtitleController.cs` | 悬浮球左键流程：记下点击时刻画面 → 系统媒体控制暂停 → 找字幕 → 字幕卡；重听、继续观看、框选字幕位置 |
 | `FlowWord/UI/GlobalText.cs` | 全局划词工具条、划词卡、悬停释义卡 |
+| `FlowWord/UI/AskCard.cs`、`AskClient.cs`、`MarkdownView.cs`、`AskPresets.cs`、`AskSettings.cs` | AI 讲解卡：常用问题与输入框、逐字显示的回答（有限 Markdown 排版）、追问与停止、加入单词本；按 [接口约定](../docs/plans/ai-explain-backend.md) 调用学习引擎，`FLOWWORD_EXPLAIN_FAKE=1` 用本机模拟后端；检查脚本 `npm run native:test:ask` |
 | `FlowWord/UI/SentenceView.cs`、`FloatingCard.cs` | 三种卡片共用的学习内容（旁注原句、译文、表达、收藏复制）与可改大小的浮动卡片窗口 |
 | `FlowWord/Core/InputWatcher.cs` | 系统低级鼠标钩子与前台窗口跟踪（只看鼠标，不监听键盘） |
 | `FlowWord/Core/Uia.cs`、`ClipboardGrab.cs` | 用系统无障碍接口读其他程序的选区与鼠标下的单词；读不到选区时模拟复制并恢复剪贴板 |

@@ -53,6 +53,7 @@ internal sealed class ScreenTextPage : AppPage
 
         var switches = Ui.Stack(8);
         foreach (var row in FeatureOptions.ScreenTextRows(full: false)) switches.Children.Add(row);
+        switches.Children.Add(AskSettings.PageRow());
         root.Children.Add(Ui.Stack(8, Ui.Subtitle("常用选项"), switches));
 
         root.Children.Add(FeatureOptions.DisabledAppsCard());

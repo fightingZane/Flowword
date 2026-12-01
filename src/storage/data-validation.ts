@@ -1,5 +1,6 @@
 import type { DesktopSource, EntryPatch, LearningContext, ReviewState, SourceKind, SourceQuote, WordbookEntry } from '../core/types';
 import { isReviewGrade } from '../core/review-schedule';
+import { entryIdentity, isLanguage } from '../core/languages';
 
 export const BACKUP_LIMITS = { entries: 50000, captures: 100000, occurrences: 200000, videos: 50000, labels: 1000, bytes: 64 * 1024 * 1024 } as const;
 
@@ -141,9 +142,10 @@ export function validateEntry(value: unknown, preserveTimes = false, strict = fa
     const context = validateContext(raw, strict); if (context) contexts.push(context);
   }
   const canonical = entry.lemma?.trim() || entry.text;
+  const language = isLanguage(entry.language) ? entry.language : 'en';
   const now = Date.now();
   if (preserveTimes && strict && ((entry.createdAt !== undefined && !validTime(entry.createdAt)) || (entry.updatedAt !== undefined && !validTime(entry.updatedAt)))) throw new Error('词条备份时间无效');
-  return { id: `${entry.kind}:${canonical.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase()}`, kind: entry.kind!, text: entry.text.trim(), lemma: canonical,
+  return { id: entryIdentity(entry.kind!, canonical, language), language, kind: entry.kind!, text: entry.text.trim(), lemma: canonical,
     translation: entry.translation ?? '', partOfSpeech: entry.partOfSpeech || '未分类', examTags: labelList(entry.examTags, strict), tags: labelList(entry.tags, strict),
     createdAt: preserveTimes && validTime(entry.createdAt) ? entry.createdAt : now, updatedAt: preserveTimes && validTime(entry.updatedAt) ? entry.updatedAt : now,
     contexts, ...(entry.status ? { status: entry.status } : {}), ...(entry.review !== undefined ? { review: validateReview(entry.review) } : {}) };
@@ -168,9 +170,11 @@ export function mergeEntries(previous: WordbookEntry | undefined, next: Wordbook
 export function validatePatch(value: unknown): EntryPatch {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('批量修改无效');
   const patch = value as EntryPatch;
-  if (!Object.keys(patch).length || Object.keys(patch).some((key) => !['partOfSpeech', 'examTags', 'tags', 'status'].includes(key))) throw new Error('批量修改字段无效');
+  if (!Object.keys(patch).length || Object.keys(patch).some((key) => !['partOfSpeech', 'examTags', 'tags', 'status', 'language'].includes(key))) throw new Error('批量修改字段无效');
   if (patch.partOfSpeech !== undefined && (typeof patch.partOfSpeech !== 'string' || !patch.partOfSpeech.trim() || patch.partOfSpeech.length > 40)) throw new Error('词性无效');
   if (patch.status !== undefined && !['new', 'learning', 'mastered'].includes(patch.status)) throw new Error('学习状态无效');
+  if (patch.language !== undefined && !isLanguage(patch.language)) throw new Error('学习语言无效');
   return { ...(patch.partOfSpeech !== undefined ? { partOfSpeech: patch.partOfSpeech.trim() } : {}), ...(patch.examTags !== undefined ? { examTags: labelList(patch.examTags, true) } : {}),
-    ...(patch.tags !== undefined ? { tags: labelList(patch.tags, true) } : {}), ...(patch.status !== undefined ? { status: patch.status } : {}) };
+    ...(patch.tags !== undefined ? { tags: labelList(patch.tags, true) } : {}), ...(patch.status !== undefined ? { status: patch.status } : {}),
+    ...(patch.language !== undefined ? { language: patch.language } : {}) };
 }

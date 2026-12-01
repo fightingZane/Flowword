@@ -13,6 +13,10 @@
 
 - [原生 Windows 版（WinUI 3）构建与结构](../windows/README.md)
 - [开发日志（每轮做了什么）](../DEVLOG.md)
+- [学习语言范围方案](plans/learning-languages.md)与[后端交接](plans/learning-languages-backend.md)（前端已完成，后端已接入）
+- [单词本复习：在原句里考、更有趣方案（第一期后端已接入，界面待接线）](plans/context-review.md)
+- [专有名词一键问 AI 讲解方案（前后端已完成）](plans/ai-explain.md)
+- [AI 讲解后端交接方案（已交付）](plans/ai-explain-backend.md)
 - [截屏翻译保留格式与段落对照、功能移进导航栏方案](plans/capture-format-nav.md)
 - [截屏首次异常、收藏自动推荐考点、无视频时点悬浮球方案](plans/capture-tags-tap.md)
 - [下一轮优化方案：扩展自动更新、一键授权、媒体会话匹配与积压项](plans/next-optimization.md)

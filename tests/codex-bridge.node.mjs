@@ -8,6 +8,27 @@ import { BridgeError, BRIDGE_ENDPOINT, MAX_BODY_BYTES, buildExecArguments, build
   outputSchema, restrictedEnvironment, validateInput, validateOutput } from '../scripts/codex-bridge.mjs';
 
 const PROJECT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+test('讲解独享问题与历史字段，每项限长且只接受中文 answer', () => {
+  const draft = { task: 'explain', sentence: 'Transformer', context: ['It uses attention.'], question: '它是什么？',
+    history: [{ question: '怎么用？', answer: '常用于处理序列。' }], length: 'brief' };
+  const input = validateInput(draft);
+  assert.deepEqual(outputSchema('explain').required, ['answer']);
+  assert.match(buildPrompt(input), /一句话：/);
+  assert.deepEqual(validateOutput({ answer: '一句话：一种模型结构。' }, input), { answer: '一句话：一种模型结构。' });
+  for (const patch of [{ task: 'translate' }, { question: '字'.repeat(301) }, { history: [{ ...draft.history[0], tool: 'invalid' }] }, { sentence: '术语' }]) {
+    assert.throws(() => validateInput({ ...draft, ...patch }));
+  }
+  assert.throws(() => validateOutput({ answer: 'English only' }, input));
+  assert.throws(() => validateOutput({ answer: '中文', url: 'https://fixture.test' }, input));
+});
+
+test('CLI 按固定语言代码本地化提示词与无空格例句校验', () => {
+  const input = validateInput({ task: 'lookup', sentence: '図書館', sourceLanguage: 'ja', targetLanguage: 'zh-TW' });
+  assert.match(buildPrompt(input), /Japanese.*Traditional Chinese/);
+  const output = { translation: '圖書館', examples: [{ sentence: '図書館へ行く。', translation: '前往圖書館。' }] };
+  assert.deepEqual(validateOutput(output, input), output);
+  assert.throws(() => validateInput({ ...input, sourceLanguage: 'tool' }));
+});
 test('句子结构解析使用固定schema和提示词，不允许HTML或额外字段', () => {
   const input = validateInput({ task: 'analysis', sentence: 'The device improves cooling.', context: [] });
   assert.deepEqual(outputSchema('analysis').required, ['analysis']);

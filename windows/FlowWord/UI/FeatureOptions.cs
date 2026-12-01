@@ -10,7 +10,7 @@ namespace FlowWord.UI;
 // 同一项设置读写同一份 SettingsStore，订阅 SettingsStore.Changed 双向同步，元素卸载时取消订阅防泄漏
 internal static class FeatureOptions
 {
-    private static void BindSetting(FrameworkElement element, string key, Action sync)
+    public static void BindSetting(FrameworkElement element, string key, Action sync)
     {
         Action<JsonObject> handler = patch =>
         {

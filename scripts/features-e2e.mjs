@@ -147,7 +147,7 @@ try {
   await page.waitForFunction(() => !document.querySelector('flowword-ui')?.shadowRoot?.querySelector('form'));
   assert.equal(await page.getByRole('button', { name: '加入单词本 obscure', exact: true }).innerText(), '已加入');
   await page.getByRole('button', { name: '收藏整句', exact: true }).click();
-  await page.getByLabel('听力理解', { exact: true }).check();
+  await page.waitForFunction(() => document.querySelector('flowword-ui')?.shadowRoot?.querySelector('input[aria-label="听力理解"]')?.checked === true);
   await page.getByRole('button', { name: '保存到单词本' }).click();
   await page.waitForFunction(() => !document.querySelector('flowword-ui')?.shadowRoot?.querySelector('form'));
   log('从翻译框保存单词与语句，并设置词性、多个考点和自定义标签');

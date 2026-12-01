@@ -6,7 +6,7 @@ namespace FlowWord.Core;
 // SettingsStore 保存与 Electron 版同格式的 settings.json，学习引擎与原生界面共用；写入先写临时文件再替换，避免半截损坏
 internal sealed class SettingsStore
 {
-    public static readonly HashSet<string> ContentReadKeys = ["flowword.enabled.v1", "flowword.scope.v1", "flowword.selection.v1", "flowword.selectionLayout.v1", "flowword.position.v1", "flowword.offset.v1", "flowword.appearance.v1", "flowword.onlineTranslation.v1", "flowword.image.settings.v1"];
+    public static readonly HashSet<string> ContentReadKeys = ["flowword.enabled.v1", "flowword.scope.v1", "flowword.selection.v1", "flowword.selectionLayout.v1", "flowword.position.v1", "flowword.offset.v1", "flowword.appearance.v1", "flowword.onlineTranslation.v1", "flowword.image.settings.v1", LearningLanguages.Key];
     public static readonly HashSet<string> ContentWriteKeys = ["flowword.enabled.v1", "flowword.position.v1", "flowword.offset.v1", "flowword.appearance.v1", "flowword.selection.v1", "flowword.selectionLayout.v1", "flowword.onlineTranslation.v1"];
     private readonly SemaphoreSlim gate = new(1, 1);
     private JsonObject data = new();

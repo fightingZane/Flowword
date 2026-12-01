@@ -4,6 +4,7 @@ import { DEFAULT_SELECTION_LAYOUT, SELECTION_LAYOUT_KEY, sanitizeSelectionLayout
 import { readSettings, writeSetting, sanitizeSelection } from '../storage/settings';
 import { shouldAutoTranslateSelection } from '../core/selection-policy';
 import { hasMeaning, hasSourceSpan } from '../core/learning-view';
+import type { LanguageSettings } from '../core/languages';
 import { capturePageSelection, selectionNodeExcluded, selectionPlacement, type PageSelection } from '../core/selection';
 import type { Theme, WordbookEntry, HoverPanelConfig } from '../core/types';
 import type { ContextExpression } from '../services/cloud';
@@ -23,7 +24,8 @@ import { FlowMark, Icon } from './Icons';
 import { ExitMotion, pickerOpen, useListMotion } from './motion';
 interface Result { translation?: string; expressions: ContextExpression[]; translating: boolean; explaining: boolean; error?: string; contextError?: string; cached?: boolean }
 // SelectionApp 为已授权页面提供选区工具条，enabled控制采样，fontSize仅影响本浮层，不读取输入框或整页正文
-export function SelectionApp({ enabled, selectionEnabled = true, hoverEnabled = false, hoverModifier, hoverPanel, autoTranslate = false, fixedAutoTranslate = false, pageUrl, fontSize = 16, theme = 'auto', requestedPanel }: { enabled: boolean; selectionEnabled?: boolean; hoverEnabled?: boolean; hoverModifier?: 'shift'; hoverPanel?: HoverPanelConfig; autoTranslate?: boolean; fixedAutoTranslate?: boolean; pageUrl: string; fontSize?: number; theme?: Theme; requestedPanel?: { view: 'provider' | 'book' | 'scope'; revision: number } }) {
+export function SelectionApp({ enabled, selectionEnabled = true, hoverEnabled = false, hoverModifier, hoverPanel, autoTranslate = false, fixedAutoTranslate = false, pageUrl, fontSize = 16, theme = 'auto', requestedPanel, languageSettings }: { enabled: boolean; selectionEnabled?: boolean; hoverEnabled?: boolean; hoverModifier?: 'shift'; hoverPanel?: HoverPanelConfig; autoTranslate?: boolean; fixedAutoTranslate?: boolean; pageUrl: string; fontSize?: number; theme?: Theme; languageSettings?: LanguageSettings; requestedPanel?: { view: 'provider' | 'book' | 'scope'; revision: number } }) {
+  const selectionLanguage = languageSettings ? [languageSettings.primary, languageSettings.detect, ...languageSettings.enabled].join(':') : '';
   const [menuOpen, setMenuOpen] = useState(false);
   const [lookupQuery, setLookupQuery] = useState('');
   const autoFlags = useRef({ autoTranslate, fixedAutoTranslate }); autoFlags.current = { autoTranslate, fixedAutoTranslate };
@@ -70,7 +72,7 @@ export function SelectionApp({ enabled, selectionEnabled = true, hoverEnabled = 
     // capture 采样稳定真实Range，无参数，新选区替换时先取消旧网络，固定只约束位置，新选区仍更新内容
     const capture = () => {
       if (dragging || selectionNodeExcluded(document.activeElement) && document.activeElement?.tagName !== 'BODY') return;
-      const current = capturePageSelection(window.getSelection(), { width: innerWidth, height: innerHeight }, { url: location.href, title: document.title });
+      const current = capturePageSelection(window.getSelection(), { width: innerWidth, height: innerHeight }, { url: location.href, title: document.title }, languageSettings);
       if (!current) { if (pickedRef.current && !pinRef.current) close(); return; }
       const signature = current.text + ':' + Math.round(current.rect.left) + ':' + Math.round(current.rect.top);
       if (signature === dismissed.current || pickedRef.current?.text === current.text && pickedRef.current.range.startContainer === current.range.startContainer && pickedRef.current.range.startOffset === current.range.startOffset && pickedRef.current.range.endOffset === current.range.endOffset) return;
@@ -96,7 +98,7 @@ export function SelectionApp({ enabled, selectionEnabled = true, hoverEnabled = 
     };
     document.addEventListener('selectionchange', schedule); document.addEventListener('pointerdown', outsideDown, true); document.addEventListener('pointerup', released); document.addEventListener('mouseup', released); document.addEventListener('keyup', keyboard); window.addEventListener('scroll', reposition, true); window.addEventListener('resize', reposition); window.addEventListener('pagehide', close); window.addEventListener('pageshow', close);
     return () => { clearTimeout(timer); operation.current?.abort(); document.removeEventListener('selectionchange', schedule); document.removeEventListener('pointerdown', outsideDown, true); document.removeEventListener('pointerup', released); document.removeEventListener('mouseup', released); document.removeEventListener('keyup', keyboard); window.removeEventListener('scroll', reposition, true); window.removeEventListener('resize', reposition); window.removeEventListener('pagehide', close); window.removeEventListener('pageshow', close); };
-  }, [enabled, selectionEnabled]);
+  }, [enabled, selectionEnabled, selectionLanguage]);
   // translate 仅在用户显式点击时分析当前选区，无参数，发送选中文字与同TextNode的短语境而非URL或整页
   async function translate(task: 'both' | 'translate' | 'context' = 'both') {
     const current = pickedRef.current; if (!current) return; if (location.href !== current.url) { close(); return; }

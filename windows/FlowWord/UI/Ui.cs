@@ -38,6 +38,7 @@ internal static class Ui
         ["TextFillColorTertiaryBrush"] = (0x72000000, 0x87FFFFFF),
         ["CardBackgroundFillColorDefaultBrush"] = (0xB3FFFFFF, 0x0DFFFFFF),
         ["CardStrokeColorDefaultBrush"] = (0x0F000000, 0x19000000),
+        ["DividerStrokeColorDefaultBrush"] = (0x0F000000, 0x15FFFFFF),
         ["SubtleFillColorSecondaryBrush"] = (0x09000000, 0x0FFFFFFF),
         ["ControlFillColorSecondaryBrush"] = (0x80F9F9F9, 0x15FFFFFF),
         ["SolidBackgroundFillColorBaseBrush"] = (0xFFF3F3F3, 0xFF202020),

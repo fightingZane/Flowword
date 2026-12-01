@@ -1,4 +1,5 @@
 import { TECH_MEANINGS } from './curated-meanings';
+import type { LanguageCode } from './languages';
 export type VocabularyKind = 'word' | 'phrase';
 export type VocabularyPartOfSpeech = 'verb' | 'noun' | 'adjective' | 'adverb' | 'phrase' | 'unclassified';
 
@@ -182,7 +183,7 @@ const NAMES = new Set((
 ).split(' '));
 
 // normalizeVocabularyWord 归一value实际词形，仅使用已知词表支持的变化，不机械截词尾
-export function normalizeVocabularyWord(value: string): string {
+export function normalizeVocabularyWord(value: string, knownBase?: string): string {
   const word = value.toLowerCase().replace(/’/g, "'").replace(/'s$/, '');
   if (PRESERVE_FORM.has(word)) return word;   // 这些词不能简单按末尾 s 当作复数
   if (IRREGULAR[word]) return IRREGULAR[word];
@@ -198,7 +199,7 @@ export function normalizeVocabularyWord(value: string): string {
   if (word.endsWith('ed')) possible.push(word.slice(0, -2), word.slice(0, -1));
   if (word.endsWith('es')) possible.push(word.slice(0, -2), word.slice(0, -1));
   if (word.endsWith('s') && !word.endsWith('ss')) possible.push(word.slice(0, -1));
-  return possible.find((candidate) => KNOWN_BASES.has(candidate)) ?? word;   // 归一结果必须存在于明确词表
+  return possible.find((candidate) => candidate === knownBase || KNOWN_BASES.has(candidate)) ?? word;   // 只还原有词表或已收藏原形支持的变化
 }
 
 // isLikelyName 用token与sentence位置保守判断专名，可能的专名不加入普通生词候选
@@ -216,8 +217,8 @@ function wordPriority(lemma: string): number {
 }
 
 // analyzeVocabulary 从sentence提取最多limit个原文候选，长表达优先匹配，未知词可能没有本地参考义
-export function analyzeVocabulary(sentence: string, limit = 8): VocabularyCandidate[] {
-  if (typeof sentence !== 'string' || !sentence.trim()) return [];
+export function analyzeVocabulary(sentence: string, limit = 8, language: LanguageCode = 'en'): VocabularyCandidate[] {
+  if (language !== 'en' || typeof sentence !== 'string' || !sentence.trim()) return [];
   const maximum = Number.isFinite(limit) ? Math.max(0, Math.min(8, Math.floor(limit))) : 8;
   if (!maximum) return [];
   const tokens: Token[] = Array.from(sentence.matchAll(/[A-Za-z]+(?:['’][A-Za-z]+|-[A-Za-z]+)*/g))

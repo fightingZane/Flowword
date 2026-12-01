@@ -1,6 +1,9 @@
 import type { EntryPage, EntryPatch, EntryQuery, LearningContext, ReviewGrade, ReviewState, SourceKind, WordbookEntry } from '../core/types';
 import { isReviewGrade, scheduleReview } from '../core/review-schedule';
-import { BACKUP_LIMITS, desktopProgram, mergeEntries, safeSourceUrl, sourceKind, validTime, validateContext, validateEntry, validatePatch } from './data-validation';
+import { entryIdentity, isLanguage, LANGUAGES, type LanguageCode } from '../core/languages';
+import { coreMeaning, makeReviewQuiz, QUIZ_TYPES, reviewQuizTypes, type QuizContext, type QuizType, type ReviewQuiz } from '../core/review-quiz';
+import { similarWords } from '../services/offline-dictionary';
+import { BACKUP_LIMITS, contextIdentity, desktopProgram, mergeEntries, safeSourceUrl, sourceKind, validTime, validateContext, validateEntry, validatePatch } from './data-validation';
 
 export { BACKUP_LIMITS, safeSourceUrl } from './data-validation';
 export interface ArchiveContext extends LearningContext {}
@@ -11,7 +14,8 @@ export interface ArchiveOccurrence { id: string; entryId: string; captureId: str
 export interface ArchiveSnapshot { videos: ArchiveVideo[]; sources?: ArchiveSource[]; captures: ArchiveCapture[]; occurrences: ArchiveOccurrence[] }
 export interface ResolvedOccurrence extends ArchiveOccurrence { capture: ArchiveCapture }
 export interface WordbookBackup { version: 5; exportedAt: string; entries: WordbookEntry[]; archive: { sources: ArchiveSource[]; captures: ArchiveCapture[]; occurrences: ArchiveOccurrence[] } }
-export interface ReviewCard { entry: WordbookEntry; contexts: ResolvedOccurrence[] }
+export interface ReviewCard { entry: WordbookEntry; contexts: ResolvedOccurrence[]; quiz?: ReviewQuiz }
+export interface ReviewQuery { limit?: number; videoId?: string; sourceId?: string; sourceKind?: SourceKind; quiz?: boolean; quizTypes?: QuizType[]; retry?: { entryId: string; previousContextId?: string } }
 interface StudyActivity { newWords: number; reviews: number; saves: number }
 const ACTIVITY_KEY = 'study-activity-v1';
 const emptyActivity = (): StudyActivity => ({ newWords: 0, reviews: 0, saves: 0 });
@@ -78,12 +82,12 @@ async function transact<T>(db: IDBDatabase, stores: string[], mode: IDBTransacti
 // 旧窗口收到versionchange后关闭连接，升级被阻塞时提示先关闭旧版词本窗口
 function openDatabase(): Promise<IDBDatabase> {
   database ??= new Promise((resolve, reject) => {
-    const request = indexedDB.open('flowword-archive', 3); let blocked = false;
-    request.onupgradeneeded = () => {
+    const request = indexedDB.open('flowword-archive', 4); let blocked = false;
+    request.onupgradeneeded = (event) => {
       const db = request.result;
       for (const name of STORES) if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: 'id' });
       const tx = request.transaction!; const entries = tx.objectStore('entries');
-      for (const field of ['updatedAt', 'text', 'kind']) if (!entries.indexNames.contains(field)) entries.createIndex(field, [field, 'id']);
+      for (const field of ['updatedAt', 'text', 'kind', 'language']) if (!entries.indexNames.contains(field)) entries.createIndex(field, [field, 'id']);
       const occurrences = tx.objectStore('occurrences');
       for (const field of ['entryId', 'captureId']) if (!occurrences.indexNames.contains(field)) occurrences.createIndex(field, field);
       const captures = tx.objectStore('captures'); if (!captures.indexNames.contains('videoId')) captures.createIndex('videoId', 'videoId');
@@ -96,11 +100,18 @@ function openDatabase(): Promise<IDBDatabase> {
           const row = cursor.result; if (!row) return;
           if (store.name === 'videos') row.update({ ...row.value, kind: row.value.kind ?? 'video' });
           else if (store.name === 'captures') row.update({ ...row.value, source: row.value.source ?? { kind: 'video' }, sourceId: row.value.sourceId ?? row.value.videoId });
-          else row.update({ ...row.value, contexts: Array.isArray(row.value.contexts) ? row.value.contexts.map((context: LearningContext) => ({ ...context, source: context.source ?? { kind: 'video' } })) : row.value.contexts });
+          else row.update({
+            ...row.value,
+            language: isLanguage(row.value.language) ? row.value.language : 'en',
+            contexts: event.oldVersion < 3 && Array.isArray(row.value.contexts)
+              ? row.value.contexts.map((context: LearningContext) => ({ ...context, source: context.source ?? { kind: 'video' } }))
+              : row.value.contexts,
+          });
           row.continue();
         };
       };
-      backfill(sources); backfill(captures); backfill(entries);
+      if (event.oldVersion < 3) { backfill(sources); backfill(captures); }
+      backfill(entries);
     };
     request.onsuccess = () => {
       if (blocked) { request.result.close(); return; }
@@ -231,9 +242,11 @@ function mergeImported(current: WordbookEntry, incoming: WordbookEntry): Wordboo
 // saveCanonical 校验value并在单个事务保存词条与全部语境，replaceId表示明确编辑旧条目
 // 改名冲突或任一表写入失败时全部回滚，不会出现词条成功但语境失败
 export async function saveCanonical(value: unknown, replaceId?: string, restoring = false): Promise<WordbookEntry> {
-  const next = validateEntry(value, restoring, restoring); const db = await canonicalDatabase();
+  const validated = validateEntry(value, restoring, restoring); const db = await canonicalDatabase();
   return transact(db, STORES, 'readwrite', async (tx) => {
-    const entries = tx.objectStore('entries'); const previous = await requestValue(entries.get(replaceId || next.id)) as WordbookEntry | undefined;
+    const entries = tx.objectStore('entries'); const previous = await requestValue(entries.get(replaceId || validated.id)) as WordbookEntry | undefined;
+    const language = replaceId && (value as WordbookEntry).language === undefined ? previous?.language ?? 'en' : validated.language!;
+    const next = { ...validated, language, id: entryIdentity(validated.kind, validated.lemma ?? validated.text, language) };
     if (replaceId && !previous) throw new Error('原词条已变化或已删除，请刷新后重试');
     if (replaceId && (value as WordbookEntry).updatedAt !== previous!.updatedAt) throw new Error('词条已在其他页面更新，请刷新后重新编辑，尚未覆盖新内容');
     if (replaceId && replaceId !== next.id && await requestValue(entries.get(next.id))) throw new Error('改名后的词条已存在，尚未修改任何资料');
@@ -327,6 +340,8 @@ export async function queryEntries(query: EntryQuery = {}): Promise<EntryPage> {
   const offset = query.offset ?? 0; const limit = query.limit ?? 20;
   if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new Error('分页范围无效，每页最多100条');
   if (query.search !== undefined && (typeof query.search !== 'string' || query.search.length > 2000)) throw new Error('搜索内容无效');
+  if (query.language !== undefined && query.language !== '' && !isLanguage(query.language)) throw new Error('语言筛选无效');
+  if (query.groupByLanguage !== undefined && typeof query.groupByLanguage !== 'boolean') throw new Error('语言分组条件无效');
   if (query.sort && !['recent', 'alphabet', 'kind', 'time'].includes(query.sort)) throw new Error('排序方式无效');
   if (query.sourceKind !== undefined && !['video', 'web', 'desktop'].includes(query.sourceKind)) throw new Error('来源类型筛选无效');
   if ((query.sourceId !== undefined && typeof query.sourceId !== 'string') || (query.videoId !== undefined && typeof query.videoId !== 'string') || (query.sourceId && query.videoId && query.sourceId !== query.videoId)) throw new Error('来源筛选标识无效或冲突');
@@ -346,20 +361,32 @@ export async function queryEntries(query: EntryQuery = {}): Promise<EntryPage> {
       }
     }
     const entries: WordbookEntry[] = []; const timed: WordbookEntry[] = []; let total = 0;
+    const groups = query.groupByLanguage && !query.language ? new Map(LANGUAGES.map(language => [language.code, [] as WordbookEntry[]])) : undefined;
     const source = tx.objectStore('entries').index(query.sort === 'alphabet' ? 'text' : query.sort === 'kind' ? 'kind' : 'updatedAt');
     await new Promise<void>((resolve, reject) => {
       const request = source.openCursor(undefined, !query.sort || query.sort === 'recent' || query.sort === 'time' ? 'prev' : 'next');
       request.onerror = () => reject(new Error('词本分页读取失败'));
       request.onsuccess = () => {
         const cursor = request.result; if (!cursor) { resolve(); return; } const entry = cursor.value as WordbookEntry;
-        const matches = (!times || times.has(entry.id)) && (!allowedSources || allowedSources.has(entry.id)) && (!query.kind || entry.kind === query.kind) && (!query.part || entry.partOfSpeech === query.part) &&
+        const matches = (!query.language || (entry.language ?? 'en') === query.language) && (!times || times.has(entry.id)) && (!allowedSources || allowedSources.has(entry.id)) && (!query.kind || entry.kind === query.kind) && (!query.part || entry.partOfSpeech === query.part) &&
           (!query.exam || entry.examTags.includes(query.exam)) && (!query.tag || entry.tags.includes(query.tag)) && (!query.status || (entry.status ?? 'new') === query.status) &&
           (!terms.length || terms.every((term) => [entry.text, entry.lemma, entry.translation, entry.partOfSpeech, ...entry.examTags, ...entry.tags, ...(titles.get(entry.id) ?? [])].filter(Boolean).join(' ').normalize('NFKC').toLocaleLowerCase().includes(term)));
-        if (matches) { if (times && query.sort === 'time') timed.push(entry); else if (total >= offset && entries.length < limit) entries.push(entry); total++; }
+        if (matches) {
+          if (groups) {
+            const group = groups.get(isLanguage(entry.language) ? entry.language : 'en')!;
+            if (times && query.sort === 'time' || group.length < offset + limit) group.push(entry);
+          } else if (times && query.sort === 'time') timed.push(entry);
+          else if (total >= offset && entries.length < limit) entries.push(entry);
+          total++;
+        }
         cursor.continue();
       };
     });
-    if (times && query.sort === 'time') entries.push(...timed.sort((a, b) => times.get(a.id)! - times.get(b.id)! || a.id.localeCompare(b.id)).slice(offset, offset + limit));
+    const byTime = (a: WordbookEntry, b: WordbookEntry) => times!.get(a.id)! - times!.get(b.id)! || a.id.localeCompare(b.id);
+    if (groups) {
+      const ordered = [...groups.values()].flatMap(group => times && query.sort === 'time' ? group.sort(byTime) : group);
+      entries.push(...ordered.slice(offset, offset + limit));
+    } else if (times && query.sort === 'time') entries.push(...timed.sort(byTime).slice(offset, offset + limit));
     if (selectedSource || query.sourceKind) await Promise.all(entries.map(async (entry, index) => {
       const rows = (await resolvedRows(tx, entry.id, selectedSource)).filter((row) => !query.sourceKind || sourceKind(row.capture) === query.sourceKind);
       entries[index] = { ...entry, contexts: rows.slice(0, 8).map((row) => {
@@ -373,19 +400,23 @@ export async function queryEntries(query: EntryQuery = {}): Promise<EntryPage> {
 
 // bookSummary 读取视频计数和全局分类选项，无参数，不把完整词条与原句发给界面
 // 仅收藏关联计入视频count，保留的历史视频没有收藏时仍可显示零计数
-export async function bookSummary(): Promise<{ sources: (ArchiveSource & { count: number })[]; videos: (ArchiveVideo & { count: number })[]; total: number; parts: string[]; tags: string[]; exams: string[]; counts: Record<WordbookEntry['kind'], number> }> {
+export async function bookSummary(): Promise<{ sources: (ArchiveSource & { count: number })[]; videos: (ArchiveVideo & { count: number })[]; total: number; parts: string[]; tags: string[]; exams: string[]; counts: Record<WordbookEntry['kind'], number>; languages: { code: LanguageCode; count: number }[] }> {
   const db = await canonicalDatabase();
   return transact(db, ['entries', 'videos', 'captures', 'occurrences'], 'readonly', async (tx) => {
     const parts = new Set<string>(); const tags = new Set<string>(); const exams = new Set<string>(); const counts = { word: 0, phrase: 0, sentence: 0 }; let total = 0;
+    const languages = new Map(LANGUAGES.map(language => [language.code, 0]));
     await new Promise<void>((resolve, reject) => {
       const request = tx.objectStore('entries').openCursor(); request.onerror = () => reject(new Error('分类读取失败'));
       request.onsuccess = () => { const cursor = request.result; if (!cursor) { resolve(); return; } const entry = cursor.value as WordbookEntry;
-        parts.add(entry.partOfSpeech); entry.tags.forEach((tag) => tags.add(tag)); entry.examTags.forEach((tag) => exams.add(tag)); counts[entry.kind]++; total++; cursor.continue(); };
+        parts.add(entry.partOfSpeech); entry.tags.forEach((tag) => tags.add(tag)); entry.examTags.forEach((tag) => exams.add(tag)); counts[entry.kind]++;
+        const code = isLanguage(entry.language) ? entry.language : 'en'; languages.set(code, languages.get(code)! + 1);
+        total++; cursor.continue(); };
     });
     const videos = await requestValue(tx.objectStore('videos').getAll()) as ArchiveVideo[];
     const summaries = await Promise.all(videos.map(async (video) => ({ ...video, count: (await videoEntryTimes(tx, video.id)).size })));
     const sources = summaries.sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
-    return { sources, videos: sources.filter((source) => source.kind !== 'web'), total, parts: [...parts].sort(), tags: [...tags].sort(), exams: [...exams].sort(), counts };
+    return { sources, videos: sources.filter((source) => source.kind !== 'web'), total, parts: [...parts].sort(), tags: [...tags].sort(), exams: [...exams].sort(), counts,
+      languages: [...languages].flatMap(([code, count]) => count ? [{ code, count }] : []) };
   });
 }
 
@@ -414,10 +445,38 @@ function checkedIds(ids: unknown): string[] {
 // 批量标签按用户选择替换以允许移除，任一目标已删除时整批不修改
 export async function batchEntries(ids: string[], patch: EntryPatch): Promise<{ updated: number }> {
   const keys = checkedIds(ids); const changes = validatePatch(patch); const db = await canonicalDatabase();
-  return transact(db, ['entries'], 'readwrite', async (tx) => {
+  return transact(db, changes.language ? ['entries', 'occurrences'] : ['entries'], 'readwrite', async (tx) => {
     const store = tx.objectStore('entries'); const entries = await Promise.all(keys.map((id) => requestValue(store.get(id)))) as (WordbookEntry | undefined)[];
     if (entries.some((entry) => !entry)) throw new Error('部分词条已变化，整批尚未修改，请刷新后重试');
-    for (const entry of entries as WordbookEntry[]) store.put({ ...entry, ...changes, updatedAt: Math.max(Date.now(), entry.updatedAt + 1) }); return { updated: entries.length };
+    const moved = [];
+    for (const entry of entries as WordbookEntry[]) {
+      const language = changes.language ?? entry.language ?? 'en';
+      const next = { ...entry, ...changes, language, id: changes.language ? entryIdentity(entry.kind, entry.lemma ?? entry.text, language) : entry.id,
+        updatedAt: Math.max(Date.now(), entry.updatedAt + 1) };
+      if (entry.id === next.id) store.put(next);
+      else moved.push({ previousId: entry.id, next });
+    }
+    for (const { previousId, next } of moved) {
+      const destination = await requestValue(store.get(next.id)) as WordbookEntry | undefined;
+      const saved = mergeEntries(destination, next);
+      if (destination) {
+        saved.createdAt = Math.min(destination.createdAt, next.createdAt);
+        saved.updatedAt = Math.max(destination.updatedAt + 1, next.updatedAt);
+        if (destination.review && (destination.review.lastReviewedAt ?? 0) >= (next.review?.lastReviewedAt ?? 0)) saved.review = destination.review;
+      }
+      const occurrences = tx.objectStore('occurrences');
+      for (const row of await requestValue(occurrences.index('entryId').getAll(previousId)) as ArchiveOccurrence[]) {
+        const id = JSON.stringify([next.id, row.captureId]);
+        const existing = await requestValue(occurrences.get(id)) as ArchiveOccurrence | undefined;
+        if (!existing || (row.updatedAt ?? row.createdAt) > (existing.updatedAt ?? existing.createdAt)) {
+          occurrences.put({ ...row, id, entryId: next.id, createdAt: Math.min(row.createdAt, existing?.createdAt ?? row.createdAt) });
+        }
+        occurrences.delete(row.id);
+      }
+      store.delete(previousId);
+      store.put(saved);
+    }
+    return { updated: entries.length };
   });
 }
 
@@ -446,7 +505,8 @@ export async function undoDelete(token: string): Promise<{ restored: number }> {
     if (!record || record.expiresAt < Date.now()) throw new Error('撤销记录已过期或已经使用');
     const present = await Promise.all(record.entries.map((entry) => requestValue(tx.objectStore('entries').get(entry.id))));
     if (present.some(Boolean)) throw new Error('词条已重新加入，撤销不会覆盖新收藏，请先处理同名词条');
-    record.entries.forEach((entry) => tx.objectStore('entries').put(entry)); record.occurrences.forEach((item) => tx.objectStore('occurrences').put(item));
+    record.entries.forEach((entry) => tx.objectStore('entries').put({ ...entry, language: entry.language ?? 'en' }));
+    record.occurrences.forEach((item) => tx.objectStore('occurrences').put(item));
     tx.objectStore('undo').delete(token); return { restored: record.entries.length };
   });
 }
@@ -585,10 +645,13 @@ export async function reviewDueCount(limit = 100): Promise<{ count: number; capp
 
 // reviewDue 返回query范围内到期学习卡，limit默认二十且最多一百，不向界面发送整库原句
 // 未复习词条视为到期，mastered默认不进入待复习，本地间隔规则不代表记忆概率
-export async function reviewDue(query: { limit?: number; videoId?: string; sourceId?: string; sourceKind?: SourceKind } = {}): Promise<ReviewCard[]> {
+export async function reviewDue(query: ReviewQuery = {}): Promise<ReviewCard[]> {
   const limit = query.limit ?? 20; if (!Number.isInteger(limit) || limit < 1 || limit > 100 || (query.sourceKind !== undefined && !['video', 'web', 'desktop'].includes(query.sourceKind))) throw new Error('复习范围或数量无效');
+  if (query.quizTypes !== undefined && (!Array.isArray(query.quizTypes) || query.quizTypes.length > QUIZ_TYPES.length || query.quizTypes.some(type => !QUIZ_TYPES.includes(type)))) throw new Error('复习题型无效');
+  const retry = query.retry;
+  if (retry !== undefined && (query.quiz !== true || !retry || typeof retry.entryId !== 'string' || !retry.entryId || (retry.previousContextId !== undefined && typeof retry.previousContextId !== 'string'))) throw new Error('重考条件无效');
   const selectedSource = query.sourceId || query.videoId; const db = await canonicalDatabase();
-  return transact(db, ['entries', 'videos', 'captures', 'occurrences'], 'readonly', async (tx) => {
+  const { cards, candidates } = await transact(db, ['entries', 'videos', 'captures', 'occurrences'], 'readonly', async (tx) => {
     let times = selectedSource ? await videoEntryTimes(tx, selectedSource) : undefined;
     if (query.sourceKind) {
       const allowed = new Map<string, number>();
@@ -596,10 +659,31 @@ export async function reviewDue(query: { limit?: number; videoId?: string; sourc
       for (const source of sources) if (!selectedSource || source.id === selectedSource) for (const [id, time] of await videoEntryTimes(tx, source.id)) allowed.set(id, time);
       times = allowed;
     }
-    const due = (await requestValue(tx.objectStore('entries').getAll()) as WordbookEntry[]).filter((entry) => entry.status !== 'mastered' && (!entry.review || entry.review.dueAt <= Date.now()) && (!times || times.has(entry.id)))
+    const entries = await requestValue(tx.objectStore('entries').getAll()) as WordbookEntry[];
+    const now = Date.now();
+    const due = entries.filter(entry => entry.status !== 'mastered' && (!times || times.has(entry.id)) &&
+      (retry ? entry.id === retry.entryId : !entry.review || entry.review.dueAt <= now))
       .sort((a, b) => (a.review?.dueAt ?? 0) - (b.review?.dueAt ?? 0) || a.createdAt - b.createdAt || a.id.localeCompare(b.id)).slice(0, limit);
-    return Promise.all(due.map(async (entry) => ({ entry, contexts: (await resolvedRows(tx, entry.id, selectedSource)).filter((row) => !query.sourceKind || sourceKind(row.capture) === query.sourceKind) })));
+    const cards: ReviewCard[] = await Promise.all(due.map(async (entry) => ({ entry, contexts: (await resolvedRows(tx, entry.id, selectedSource)).filter((row) => !query.sourceKind || sourceKind(row.capture) === query.sourceKind) })));
+    const candidates = query.quiz === true ? entries.filter(entry => entry.kind !== 'sentence').map(entry => ({
+      id: entry.id, text: entry.lemma ?? entry.text, translation: coreMeaning(entry.translation), partOfSpeech: entry.partOfSpeech, language: entry.language ?? 'en',
+    })) : [];
+    return { cards, candidates };
   });
+  if (query.quiz !== true) return cards;
+  return Promise.all(cards.map(async card => {
+    const { entry } = card;
+    const language = entry.language ?? 'en';
+    const settings = { types: query.quizTypes, retry: !!retry, previousContextId: retry?.previousContextId };
+    const contexts: QuizContext[] = card.contexts.length ? card.contexts : selectedSource || query.sourceKind ? [] : entry.contexts.map(capture => ({ id: contextIdentity(capture), capture }));
+    const book = candidates.filter(item => item.language === language && item.text.length <= 150);
+    const term = entry.lemma ?? entry.text;
+    let quiz = makeReviewQuiz(entry, contexts, book, [], settings);
+    const firstType = reviewQuizTypes(entry, settings, !!quiz.range)[0];
+    const needsDictionary = firstType && quiz.type !== firstType && language === 'en' && entry.kind !== 'sentence';
+    if (needsDictionary) quiz = makeReviewQuiz(entry, contexts, book, await similarWords(term, 40), settings);
+    return { ...card, quiz };
+  }));
 }
 
 // gradeReview 在同一事务读取旧计划并保存新评分，掌握状态仍由用户手动设置

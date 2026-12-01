@@ -36,6 +36,53 @@ internal static class OcrService
         return await LayoutLines(lines);
     }
 
+    // RecognizeConfigured 对范围内已安装的 OCR 引擎逐一识别，只用最佳结果进行版面切块
+    public static async Task<OcrLayoutResult> RecognizeConfigured(byte[] bgra, int width, int height)
+    {
+        var enabled = LearningLanguages.Enabled;
+        var primary = LearningLanguages.Primary;
+        var mode = LearningLanguages.Detect;
+        var useEnglishFallback = enabled.Contains("en") && (mode == "auto" || primary == "en") && !HasEnglish;
+        var installed = OcrEngine.AvailableRecognizerLanguages;
+        var engines = enabled.Select(code => (Code: code, Language: installed.FirstOrDefault(language =>
+            language.LanguageTag.Equals(code, StringComparison.OrdinalIgnoreCase) || language.LanguageTag.StartsWith(code + "-", StringComparison.OrdinalIgnoreCase))))
+            .Where(item => item.Language is not null)
+            .Select(item => (item.Code, Engine: OcrEngine.TryCreateFromLanguage(item.Language))).Where(item => item.Engine is not null).ToList();
+        if (useEnglishFallback && Engine is { } system) engines.Add(("en", system));
+        if (engines.Count == 0 && !useEnglishFallback)
+            throw new InvalidOperationException("没有装 " + string.Join("、", enabled.Select(code => LearningLanguages.Find(code).Name)) + " 的文字识别包");
+
+        List<OcrLineBox>? best = null;
+        string? bestLanguage = null;
+        double englishScore = double.NegativeInfinity;
+        var bestScore = double.NegativeInfinity;
+        foreach (var (code, recognizer) in engines)
+        {
+            var lines = await RecognizeLines(bgra, width, height, recognizer);
+            var text = string.Join('\n', lines.Select(line => line.Text));
+            var language = LearningLanguageDetector.Detect(text, enabled, primary, mode);
+            if (language is null) continue;
+            var share = LearningLanguageDetector.ScriptShare(text, language);
+            var quality = language == "en" ? Score(text) : 0;
+            var score = (code == language ? 2 : 0) + share + Math.Max(-1, quality) * 0.5 + Math.Min(1, text.Length / 100.0) * 0.1;
+            if (score > bestScore)
+            {
+                best = lines;
+                bestLanguage = language;
+                bestScore = score;
+                englishScore = quality;
+            }
+        }
+        if (useEnglishFallback && (bestLanguage is null or "en"))
+        {
+            var review = StartEnglishReview(bgra, width, height);
+            if (await Task.WhenAny(review, Task.Delay(6000)) == review && await review is { Text.Length: > 0 } candidate &&
+                LearningLanguageDetector.Detect(candidate.Text, enabled, primary, mode) == "en" &&
+                (best is null || Score(candidate.Text) > englishScore + 0.04)) return candidate;
+        }
+        return best is null ? SingleFallback("") : await LayoutLines(best);
+    }
+
     // LayoutLines 把识别出的行和边界框交给共用学习引擎切块；引擎未就绪时退回本地合并
     public static async Task<OcrLayoutResult> LayoutLines(List<OcrLineBox> lines)
     {
@@ -108,9 +155,9 @@ internal static class OcrService
     }
 
     // RecognizeLines 识别并返回每一行的文字与位置（以原图像素为单位），用于从画面里挑出字幕行、找鼠标下的单词
-    public static async Task<List<OcrLineBox>> RecognizeLines(byte[] bgra, int width, int height)
+    public static async Task<List<OcrLineBox>> RecognizeLines(byte[] bgra, int width, int height, OcrEngine? recognizer = null)
     {
-        var run = await Run(bgra, width, height); var output = new List<OcrLineBox>(); if (run is null) return output;
+        var run = await Run(bgra, width, height, recognizer); var output = new List<OcrLineBox>(); if (run is null) return output;
         var factor = run.Value.Factor;
         foreach (var line in run.Value.Result.Lines)
         {
@@ -123,9 +170,9 @@ internal static class OcrService
     }
 
     // Run 识别前先放大小图（小字更准），过大时缩到识别器上限；Factor 为识别坐标相对原图的倍数
-    private static async Task<(OcrResult Result, double Factor)?> Run(byte[] bgra, int width, int height)
+    private static async Task<(OcrResult Result, double Factor)?> Run(byte[] bgra, int width, int height, OcrEngine? recognizer)
     {
-        var ocr = Engine; if (ocr is null) return null;
+        var ocr = recognizer ?? Engine; if (ocr is null) return null;
         var scale = height < 90 || width < 400 ? 3 : height < 400 ? 2 : 1;
         using var source = SoftwareBitmap.CreateCopyFromBuffer(bgra.AsBuffer(), BitmapPixelFormat.Bgra8, width, height, BitmapAlphaMode.Premultiplied);
         using var enlarged = scale == 1 ? null : await Scale(source, scale);

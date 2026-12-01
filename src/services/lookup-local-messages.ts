@@ -19,6 +19,7 @@ export function lookupSentenceMatches(sentence: string, text: string): boolean {
 // lookupPattern 编译完整词组匹配式，text为已校验的查询词，每次查询复用一次且不启用有状态全局标记
 function lookupPattern(text: string): RegExp {
   const escaped = text.normalize('NFKC').replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+  if (/^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\s]+$/u.test(text)) return new RegExp(escaped, 'iu');
   return new RegExp(`(?<![\\p{L}\\p{N}’'\\-])${escaped}(?![\\p{L}\\p{N}’'\\-])`, 'iu');
 }
 

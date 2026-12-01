@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 const state = vi.hoisted(() => ({ mode: 'cloud', permitted: true, cache: undefined as string | undefined, request: vi.fn(), write: vi.fn() }));
 vi.mock('wxt/browser', () => ({ browser: { permissions: { contains: async () => state.permitted } } }));
-vi.mock('../src/services/learning-background', () => ({ effectiveProvider: async () => ({ mode: state.mode, endpoint: 'https://api.example/v1', model: 'mock', apiKey: 'secret', prefetch: false }) }));
+vi.mock('../src/services/learning-background', () => ({ learningLanguage: async () => ({ source: 'en', target: 'zh-CN' }), effectiveProvider: async () => ({ mode: state.mode, endpoint: 'https://api.example/v1', model: 'mock', apiKey: 'secret', prefetch: false }) }));
 vi.mock('../src/storage/provider', () => ({ CODEX_BRIDGE_ENDPOINT: 'http://127.0.0.1:17863', cachedTranslation: async () => state.cache, cacheTranslation: state.write }));
 vi.mock('../src/services/lookup', async (original) => ({ ...await original<typeof import('../src/services/lookup')>(), requestLookup: state.request }));
 import { cancelLookupRequests, handleLookupMessage } from '../src/services/lookup-messages';

@@ -42,8 +42,16 @@ internal static class HostCommands
             case "dictionary": return App.Dictionary.Lookup(value?.ToString() ?? "");
             case "anki:request": return await AnkiExport.Request(value?["action"]?.ToString() ?? "", value?["params"]);
             case "network:authorize": return await NetworkProxy.Authorize(value, settings);
-            case "network:fetch": return await App.Network.Fetch(value as JsonObject ?? throw new InvalidOperationException("请求无效"), page.GetHashCode().ToString(), settings);
+            case "network:fetch": return await App.Network.Fetch(value as JsonObject ?? throw new InvalidOperationException("请求无效"), page.GetHashCode().ToString(), settings,
+                payload => App.Engine.Post(page, new JsonObject { ["channel"] = "flowword-trusted", ["kind"] = "event", ["value"] = payload }));
             case "network:cancel": App.Network.Cancel(page.GetHashCode().ToString(), value?.ToString() ?? ""); return null;
+            case "explain:delta":
+                if (value is not JsonObject delta || delta["requestId"]?.ToString() is not { } requestId ||
+                    !System.Text.RegularExpressions.Regex.IsMatch(requestId, @"\A[a-zA-Z0-9-]{1,100}\z") ||
+                    delta["text"] is not JsonValue textValue || !textValue.TryGetValue<string>(out var answerText) || answerText.Length > 12000)
+                    throw new InvalidOperationException("讲解增量无效");
+                App.Engine.Broadcast(new JsonObject { ["explainDelta"] = new JsonObject { ["requestId"] = requestId, ["text"] = answerText } }, settings);
+                return null;
             case "appearance": return new JsonObject { ["accent"] = Theme.AccentHex(), ["dark"] = Theme.IsDark(), ["mica"] = true };
             case "titlebar": return null;
             case "open":

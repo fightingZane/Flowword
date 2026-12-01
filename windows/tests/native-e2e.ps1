@@ -79,6 +79,37 @@ try {
   if (-not $boot.ball.visible -or $boot.ball.width -le 0) { throw "悬浮球没有显示：$($boot.ball | ConvertTo-Json -Compress)" }
   $cases.Add('启动：主窗口、悬浮球、学习引擎')
 
+  # 语境复习后端：同一个真实词本里保留旧翻卡查询，并走新出题、FSRS 打分、重考、斩和恢复
+  $reviewWord = Hook @{ type = 'engine'; message = @{ type = 'FLOWWORD_BOOK_SAVE'; entry = @{
+    kind = 'word'; text = 'rookie'; translation = '新手'; contexts = @(
+      @{ sentence = 'The rookies went home.'; translation = '新人们回家了。'; url = 'https://fixture.test/video'; time = 1 },
+      @{ sentence = 'Every rookie made mistakes.'; translation = '每个新手都会犯错。'; url = 'https://fixture.test/video'; time = 7 }
+    )
+  } } }
+  if (-not $reviewWord.ok) { throw "复习夹具收藏失败：$($reviewWord.error)" }
+  $reviewId = $reviewWord.entry.id
+  $legacyCards = Hook @{ type = 'engine'; message = @{ type = 'FLOWWORD_REVIEW_DUE'; query = @{ limit = 1 } } }
+  if (-not $legacyCards.ok -or $legacyCards.cards[0].quiz) { throw '旧翻卡查询契约发生变化' }
+  $review = Hook @{ type = 'engine'; message = @{ type = 'FLOWWORD_REVIEW_DUE'; query = @{ quiz = $true; limit = 1 } } }
+  $quiz = $review.cards[0].quiz
+  if (-not $review.ok -or $review.cards[0].entry.id -ne $reviewId -or $quiz.type -ne 'meaning' -or $quiz.options.Count -ne 4 -or
+      $quiz.options[$quiz.correctIndex] -ne '新手' -or $quiz.sentence.Substring($quiz.range.start, $quiz.range.end - $quiz.range.start) -ne 'rookies') {
+    throw "原句、词形范围或本机词典干扰项不正确：$($review | ConvertTo-Json -Depth 8 -Compress)"
+  }
+  $grade = Hook @{ type = 'engine'; message = @{ type = 'FLOWWORD_REVIEW_GRADE'; id = $reviewId; result = @{ correct = $false; elapsedMs = 700 } } }
+  if (-not $grade.ok -or $grade.review.lastGrade -ne 'forgot' -or -not $grade.review.fsrs) { throw "自动评分或 FSRS 失败：$($grade | ConvertTo-Json -Depth 5 -Compress)" }
+  $retryQuery = @{ quiz = $true; retry = @{ entryId = $reviewId; previousContextId = $quiz.contextId } }
+  $retry = Hook @{ type = 'engine'; message = @{ type = 'FLOWWORD_REVIEW_DUE'; query = $retryQuery } }
+  if (-not $retry.ok -or $retry.cards[0].quiz.sentence -ne 'Every rookie made mistakes.') { throw '重考没有换原句' }
+  $slash = Hook @{ type = 'engine'; message = @{ type = 'FLOWWORD_BOOK_BATCH'; ids = @($reviewId); patch = @{ status = 'mastered' } } }
+  $mastered = Hook @{ type = 'engine'; message = @{ type = 'FLOWWORD_REVIEW_DUE'; query = $retryQuery } }
+  $restore = Hook @{ type = 'engine'; message = @{ type = 'FLOWWORD_BOOK_BATCH'; ids = @($reviewId); patch = @{ status = 'learning' } } }
+  $restored = Hook @{ type = 'engine'; message = @{ type = 'FLOWWORD_REVIEW_DUE'; query = $retryQuery } }
+  if (-not $slash.ok -or -not $mastered.ok -or $mastered.cards.Count -ne 0 -or -not $restore.ok -or $restored.cards[0].entry.review.lastGrade -ne 'forgot') { throw '斩或恢复后丢失复习状态' }
+  [void](Hook @{ type = 'engine'; message = @{ type = 'FLOWWORD_BOOK_DELETE'; id = $reviewId } })
+  'PASS 语境复习后端：出题、词形定位、离线词典、评分、换句重考、斩与恢复'
+  $cases.Add('语境复习后端：出题、词形定位、离线词典、评分、换句重考、斩与恢复')
+
   # 导航重组：新功能页「视频字幕」「屏幕取词」、设置 6 分类与双向同步
   [void](Hook @{ type = 'open'; page = 'video' }); Start-Sleep -Milliseconds 500
   $null = Find $main '视频字幕全部选项' 10
@@ -165,6 +196,12 @@ try {
   # 固定画面验证框选交接和 OCR；真实屏幕采集留给 --input
   $captureFixture = Join-Path $Data 'capture-ocr.png'
   [Shot]::CaptureFixture($captureFixture)
+  [void](Hook @{ type = 'settings'; patch = @{ 'flowword.language.v1' = @{ enabled = @('en', 'ja'); primary = 'en' } } })
+  $scopedOcr = Hook @{ type = 'ocr-language'; image = $captureFixture } 30
+  if (-not $scopedOcr.ok -or $scopedOcr.text -notmatch 'thermal design') { throw "多语言范围下的英语 OCR 回退失败：$($scopedOcr | ConvertTo-Json -Compress)" }
+  [void](Hook @{ type = 'settings'; patch = @{ 'flowword.language.v1' = $null } })
+  'PASS 学习语言范围：保留范围内英语 OCR 回退'
+  $cases.Add('学习语言范围：保留范围内英语 OCR 回退')
   $capture = Hook @{ type = 'capture-fixture'; image = $captureFixture } 60
   "capture: grab=$($capture.grabMs)ms overlay=$($capture.overlayMs)ms card=$($capture.cardMs)ms ocr=$($capture.ocrMs)ms bounds=$($capture.cardBounds) overlayOpen=$($capture.overlayOpen)"
   "ocr text: $($capture.text)"
@@ -198,6 +235,12 @@ try {
   if ($browser.value.desktopApi -ne 'undefined') { throw '外部网页不应拿到主程序接口' }
   [Shot]::Save($h, "$Out\browser.png") | Out-Null
   $cases.Add('学习浏览器：注入划词组件、选中出现工具条，网页拿不到主程序接口')
+  [void](Hook @{ type = 'settings'; patch = @{ 'flowword.language.v1' = @{ enabled = @('ja'); primary = 'ja' } } })
+  $japanese = "new Promise((done) => { const p = document.querySelector('#p'); p.textContent = '図書館へ行きます。'; const r = document.createRange(); r.selectNodeContents(p); getSelection().removeAllRanges(); getSelection().addRange(r); document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true })); setTimeout(() => done(!!document.querySelector('flowword-selection-ui')?.shadowRoot?.querySelector('.fw-selection')), 900); })"
+  $browser = Hook @{ type = 'browser'; url = ($Fixture + '?language=ja'); script = $japanese; wait = 2500 } 60
+  if ($browser.value -ne $true) { throw '学习浏览器没有按语言范围显示日语划词工具条' }
+  [void](Hook @{ type = 'settings'; patch = @{ 'flowword.language.v1' = $null } })
+  $cases.Add('学习浏览器：语言设置允许日语选区')
 
   [void](Hook @{ type = 'open'; page = 'pdf' }); Start-Sleep -Milliseconds 2500
   [Shot]::Save($h, "$Out\pdf.png") | Out-Null

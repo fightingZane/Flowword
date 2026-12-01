@@ -154,7 +154,7 @@ internal sealed class Engine
     // SendToContent 只给学习网页 page 发送 message，例如全局快捷键的暂停与重听
     public void SendToContent(CoreWebView2 page, JsonObject message) => RunOnUi(() => Post(page, new JsonObject { ["channel"] = "flowword-content", ["kind"] = "event", ["value"] = new JsonObject { ["message"] = message } }));
 
-    private void Post(CoreWebView2 page, JsonObject value) => RunOnUi(() => { try { page.PostWebMessageAsJson(value.ToJsonString()); } catch { } });
+    internal void Post(CoreWebView2 page, JsonObject value) => RunOnUi(() => { try { page.PostWebMessageAsJson(value.ToJsonString()); } catch { } });
 
     private void RunOnUi(Action action) { if (dispatcher.HasThreadAccess) action(); else dispatcher.TryEnqueue(() => action()); }
 }

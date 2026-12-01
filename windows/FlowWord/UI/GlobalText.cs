@@ -102,7 +102,7 @@ internal static class GlobalText
         var hit = await Uia.SelectedText();
         if (hit?.Protected == true || version != selectionVersion || Win32.GetForegroundWindow() != foreground) return;
         var text = hit?.Text;
-        if (hit is null && ClipboardOn && gesture.TextCursor) text = Uia.SelectionEnglish(await ClipboardGrab.CopySelection(foreground));
+        if (hit is null && ClipboardOn && gesture.TextCursor) text = Uia.SelectionConfigured(await ClipboardGrab.CopySelection(foreground))?.Text;
         if (version != selectionVersion || string.IsNullOrEmpty(text) || Win32.GetForegroundWindow() != foreground) return;
         if (!gesture.TextCursor && text == lastSelection && root == lastSelectionWindow) return;   // 拖动窗口等操作读到的是旧选区，不重复弹出
         lastSelection = text; lastSelectionWindow = root;
@@ -229,11 +229,19 @@ internal static class GlobalText
         if (version != hoverVersion || !HoverModifierHeld(mode)) return;
         if (TestHooks.Enabled) App.Trace($"hover word={hit?.Text ?? "-"}");
         if (hit is not { } word) return;
-        var (lemma, entry) = WordLookup.Find(word.Text);
-        if (entry is null) return;
+        ShowHover(word.Text, word.Box);
+    }
+
+    // ShowHover 词典查得到显示释义卡；查不到但像专有名词或缩写时显示「词典未收录 · 问 AI」小卡
+    private static void ShowHover(string text, Win32.RECT box)
+    {
+        var (lemma, entry) = WordLookup.Find(text);
+        var unknown = entry is null;
+        if (unknown && (!AskPresets.UnknownHint || !AskPresets.LooksLikeTerm(text))) return;
         popup ??= new WordPopup();
-        hoverBox = word.Box; leftAt = DateTime.MaxValue;
-        popup.Show(lemma, entry, word.Box);
+        hoverBox = box; leftAt = DateTime.MaxValue;
+        if (unknown) popup.ShowUnknown(AskCard.CleanTerm(text), box);
+        else popup.Show(lemma, entry!, box);
     }
 
     // HoverModifierHeld 检查所需修饰键仍按住，避免等待 OCR 时松手后弹出查词卡
@@ -284,7 +292,8 @@ internal static class GlobalText
     // 测试用状态
     public static JsonObject State() => new() { ["bar"] = bar?.IsOpen == true ? bar.Text : null, ["popup"] = popup?.IsOpen == true ? popup.Word : null, ["savedSentences"] = popup?.IsOpen == true ? popup.SavedCount : 0, ["card"] = card?.IsOpen == true ? view?.Text : null, ["context"] = card?.IsOpen == true ? view?.Context : null, ["pinned"] = card?.IsOpen == true && card.Pinned, ["translation"] = card?.IsOpen == true ? view?.Translation : null, ["translateRequested"] = card?.IsOpen == true && view?.TranslateRequested == true };
     public static void TestClick(string what) { if (what == "translate") bar?.Translate(); }
-    public static void TestHover(string word, Win32.RECT box) { var (lemma, entry) = WordLookup.Find(word); if (entry is null) return; popup ??= new WordPopup(); hoverBox = box; popup.Show(lemma, entry, box); }
+    public static void TestHover(string word, Win32.RECT box) => ShowHover(word, box);
+    public static void TestAsk() => bar?.Ask();
     public static void TestDown(Win32.POINT point) => OnDown(point);
     public static void TestPin() => card?.SetPinned(true);
     public static void TestDismiss() { bar?.Hide(); card?.Dismiss(); }
@@ -299,6 +308,7 @@ internal sealed class SelectionBar : FloatWindow
     private GlobalText.Selection selection = new("");
     private Win32.POINT at;
     private readonly Button save;
+    private readonly Button ask;
     private CancellationTokenSource? idle;
 
     public SelectionBar() : base($"{Brand.Name} 划词", true, false)
@@ -309,7 +319,8 @@ internal sealed class SelectionBar : FloatWindow
         var translate = Ui.Button("翻译", "\uE8C1", Translate, accent: true, tooltip: "翻译选中的英文");
         save = Ui.Button("收藏", "\uE734", () => _ = Save(), tooltip: "把选中的英文加入单词本");
         var menu = Ui.IconButton("\uE712", "划词菜单", () => DispatcherQueue.TryEnqueue(() => GlobalText.ShowMenu(selection, at)), 14);
-        var row = Ui.Row(6, Ui.Mark(22), translate, save, menu); row.VerticalAlignment = VerticalAlignment.Center;
+        ask = AskCard.AskButton("讲解", Ask);
+        var row = Ui.Row(6, Ui.Mark(22), translate, ask, save, menu); row.VerticalAlignment = VerticalAlignment.Center;
         root.Children.Add(row);
         Content = root;
         root.PointerEntered += (_, _) => idle?.Cancel();
@@ -320,8 +331,10 @@ internal sealed class SelectionBar : FloatWindow
     {
         selection = value; at = point;
         ((StackPanel)save.Content).Children.OfType<TextBlock>().First().Text = "收藏";
+        var term = AskPresets.IsTerm(value.Text);   // 短词组才给「讲解」，整句整段仍用翻译与句子结构
+        ask.Visibility = term ? Visibility.Visible : Visibility.Collapsed;
         var (_, work, scale) = Win32.MonitorAt(point);
-        int width = (int)(240 * scale), height = (int)(46 * scale);
+        int width = (int)((term ? 326 : 240) * scale), height = (int)(46 * scale);
         int x = Math.Clamp(point.X - width / 2, work.Left + 8, work.Right - width - 8), y = point.Y + (int)(16 * scale);
         if (y + height > work.Bottom - 8) y = point.Y - height - (int)(16 * scale);
         ShowAt(new RectInt32(x, y, width, height));
@@ -335,6 +348,13 @@ internal sealed class SelectionBar : FloatWindow
     }
 
     public void Translate() => GlobalText.OpenCard(selection, at, true);
+
+    // Ask 工具条原地收起，讲解卡在同一位置出现，带上选区所在的那句话
+    public void Ask()
+    {
+        Hide();
+        AskCard.Open(selection.Text, AskCard.SentenceAround(selection.Context, selection.Text), new Win32.RECT { Left = at.X, Top = at.Y, Right = at.X + 1, Bottom = at.Y + 1 }, false, DesktopLearningSource.FromWindow(selection.Window, "selection"));
+    }
 
     private async Task Save()
     {
@@ -424,12 +444,9 @@ internal sealed class WordPopup : FloatWindow
             ((StackPanel)add.Content).Children.OfType<TextBlock>().First().Text = ok ? "已加入" : "加入失败"; Motion.Pop(add);
         };
         var more = Ui.Link("全部", () => { Hide(); App.Shell?.OpenLookup(word); });
-        panel.Children.Add(Ui.Row(6, add, more));
-        (_, work, scale) = Win32.MonitorAt(new Win32.POINT { X = box.Left, Y = box.Bottom });
-        width = Math.Max(1, Math.Min((int)(Dimension(options, "width", 300, 900, 300) * scale), work.Width - (int)(24 * scale)));
-        anchor = box;
-        root.Measure(new Windows.Foundation.Size(width / scale, double.PositiveInfinity));
-        ShowAt(Geometry(root.DesiredSize.Height + 12));
+        var ask = AskCard.AskButton("讲解", () => { Hide(); AskCard.Open(word, "", box); });
+        panel.Children.Add(Ui.Row(6, add, ask, more));
+        Place(box);
         _ = AppendSaved();
         if (panel.ActualHeight > 0) DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => FitTo(panel.ActualHeight));
 
@@ -443,5 +460,31 @@ internal sealed class WordPopup : FloatWindow
                 panel.Children.Insert(2, Ui.Stack(4, Ui.Strong("收藏原句"), rows));
             }
         }
+    }
+
+    // ShowUnknown 词典没收录、但像专有名词或缩写的词：提示一句，主操作是「✦ 问 AI」
+    public void ShowUnknown(string word, Win32.RECT box)
+    {
+        Word = word;
+        SavedCount = 0;
+        ++version;
+        options = Options;
+        var font = Dimension(options, "fontSize", 12, 24, 14);
+        panel.Children.Clear();
+        panel.Children.Add(Ui.Row(8, Ui.Strong(word, font + 4), LearningViews.SpeakButton(word)));
+        panel.Children.Add(Ui.Text("词典里没有这个词，可能是专有名词、缩写或新词。", font - 1, null, Ui.Secondary));
+        var ask = AskCard.AskButton("问 AI", () => { Hide(); AskCard.Open(word, "", box); }, "用 AI 讲解：是什么、怎么用、区别…", accent: true);
+        panel.Children.Add(ask);
+        Place(box);
+    }
+
+    // Place 按设置的宽度放到单词 box 旁边，高度贴合内容
+    private void Place(Win32.RECT box)
+    {
+        (_, work, scale) = Win32.MonitorAt(new Win32.POINT { X = box.Left, Y = box.Bottom });
+        width = Math.Max(1, Math.Min((int)(Dimension(options, "width", 300, 900, 300) * scale), work.Width - (int)(24 * scale)));
+        anchor = box;
+        root.Measure(new Windows.Foundation.Size(width / scale, double.PositiveInfinity));
+        ShowAt(Geometry(root.DesiredSize.Height + 12));
     }
 }

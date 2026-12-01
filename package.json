@@ -15,6 +15,7 @@
     "native:test:input": "node windows/tests/run.mjs --input",
     "native:test:accept": "node windows/tests/run.mjs --accept",
     "native:test:ui": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File windows/tests/ui-shots.ps1",
+    "native:test:ask": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File windows/tests/ask-shots.ps1",
     "native:test:update": "node windows/tests/run.mjs --update-only",
     "native:release": "npm run native:publish && node scripts/package-native.mjs",
     "check:brand": "node scripts/check-brand.mjs",

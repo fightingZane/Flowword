@@ -64,6 +64,7 @@ export interface HoverPanelConfig { placement: 'top-right' | 'top-left' | 'botto
 export interface SelectionSettings { enabled: boolean; autoTranslate: boolean; fixedAutoTranslate: boolean; hoverEnabled: boolean; hoverModifier?: 'shift'; hoverPanel?: HoverPanelConfig; fontSize: number; theme: Theme }
 export interface Settings {
   selection?: SelectionSettings;
+  language?: import('./languages').LanguageSettings;
   enabled: boolean;
   position: BallPosition;
   offset: number;
@@ -85,6 +86,7 @@ export interface Appearance {
 
 export interface WordbookEntry {
   id: string;
+  language?: import('./languages').LanguageCode;
   kind: 'word' | 'phrase' | 'sentence';
   text: string;
   lemma?: string;
@@ -127,6 +129,8 @@ export interface ReviewState {
 }
 export interface EntryQuery {
   search?: string;
+  language?: string;
+  groupByLanguage?: boolean;
   kind?: WordbookEntry['kind'] | '';
   part?: string;
   exam?: string;
@@ -140,7 +144,7 @@ export interface EntryQuery {
   limit?: number;
 }
 export interface EntryPage { entries: WordbookEntry[]; total: number; offset: number; limit: number }
-export interface EntryPatch { partOfSpeech?: string; examTags?: string[]; tags?: string[]; status?: LearningStatus }
+export interface EntryPatch { partOfSpeech?: string; examTags?: string[]; tags?: string[]; status?: LearningStatus; language?: import('./languages').LanguageCode }
 
 // 播放接口仅操作适配器选中的主视频，测试可以替换接口验证竞态
 export interface VideoHandle {

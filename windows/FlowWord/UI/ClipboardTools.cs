@@ -31,7 +31,7 @@ internal static class ClipboardTools
         {
             var data = Clipboard.GetContent();
             if (!data.Contains(StandardDataFormats.Text)) return;
-            var text = Uia.SelectionEnglish(await data.GetTextAsync());
+            var text = Uia.SelectionConfigured(await data.GetTextAsync())?.Text;
             if (text is null || sequence != Win32.GetClipboardSequenceNumber() || ClipboardGrab.IgnoreNotification || !App.Settings.Flag(AutoCopy) || GlobalText.Paused) return;
             Win32.GetCursorPos(out var point);
             GlobalText.Selected(new GlobalText.Selection(text), point, toolbarOnly: true);
@@ -48,7 +48,8 @@ internal static class ClipboardTools
         try
         {
             var data = Clipboard.GetContent();
-            var text = data.Contains(StandardDataFormats.Text) ? Uia.SelectionEnglish(await data.GetTextAsync()) : null;
+            var englishOnly = LearningLanguageDetector.EnglishOnly(LearningLanguages.Enabled);
+            var text = data.Contains(StandardDataFormats.Text) ? Uia.SelectionConfigured(await data.GetTextAsync())?.Text : null;
             if (text is null && data.Contains(StandardDataFormats.Bitmap))
             {
                 using var stream = await (await data.GetBitmapAsync()).OpenReadAsync();
@@ -58,11 +59,14 @@ internal static class ClipboardTools
                 using var image = await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, transform, ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.DoNotColorManage);
                 var pixels = new byte[image.PixelWidth * image.PixelHeight * 4];
                 image.CopyToBuffer(pixels.AsBuffer());
-                text = Uia.SelectionEnglish(await OcrService.Best(pixels, image.PixelWidth, image.PixelHeight));
+                var recognized = englishOnly ? await OcrService.Best(pixels, image.PixelWidth, image.PixelHeight)
+                    : (await OcrService.RecognizeConfigured(pixels, image.PixelWidth, image.PixelHeight)).Text;
+                text = Uia.SelectionConfigured(recognized)?.Text;
             }
-            if (text is null) { App.Host.Balloon("剪贴板翻译", "请先复制一段英文或包含英文的图片（识别后最多 1500 字）。"); return; }
+            if (text is null) { App.Host.Balloon("剪贴板翻译", englishOnly ? "请先复制一段英文或包含英文的图片（识别后最多 1500 字）。" : "请先复制学习语言范围内的文字或图片（识别后最多 1500 字）。"); return; }
             GlobalText.OpenCard(text, point, true);
         }
+        catch (InvalidOperationException error) when (error.Message.StartsWith("没有装 ", StringComparison.Ordinal)) { App.Host.Balloon("剪贴板翻译", error.Message); }
         catch (Exception error) { App.Log(error); App.Host.Balloon("剪贴板翻译", "无法读取剪贴板，请重试。"); }
         finally { busy = false; }
     }
@@ -78,6 +82,7 @@ internal static class ClipboardTools
             if (picked is not { } result) return;
             await RecognizeArea(result.Shot, result.Area);
         }
+        catch (InvalidOperationException error) when (error.Message.StartsWith("没有装 ", StringComparison.Ordinal)) { App.Host.Balloon("静默识别", error.Message); }
         catch (Exception error) { App.Log(error); App.Host.Balloon("静默识别", "识别或复制失败，请重试。"); }
         finally { busy = false; }
     }
@@ -87,7 +92,9 @@ internal static class ClipboardTools
     internal static async Task<string?> RecognizeArea(ScreenShot shot, Win32.RECT area)
     {
         var crop = shot.Crop(area.Left - shot.Bounds.Left, area.Top - shot.Bounds.Top, area.Width, area.Height);
-        var text = await OcrService.Best(crop.Pixels, crop.Width, crop.Height, keepLines: App.Settings.Flag(KeepLines));
+        var text = LearningLanguageDetector.EnglishOnly(LearningLanguages.Enabled)
+            ? await OcrService.Best(crop.Pixels, crop.Width, crop.Height, keepLines: App.Settings.Flag(KeepLines))
+            : (await OcrService.RecognizeConfigured(crop.Pixels, crop.Width, crop.Height)).Text;
         if (string.IsNullOrWhiteSpace(text)) { App.Host.Balloon("静默识别", "没有识别到文字，剪贴板保留原内容。"); return null; }
         ClipboardGrab.WriteText(text);
         notice ??= new CopyNotice();

@@ -16,14 +16,22 @@ public static class W {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT point);
+  [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window, uint flags);
   delegate bool EnumProc(IntPtr h, IntPtr l);
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
   public static void Aware() { SetThreadDpiAwarenessContext(new IntPtr(-4)); }
   public static bool Locked() { return GetForegroundWindow() == IntPtr.Zero; }
   public static IntPtr Find(string title, uint pid) {
     IntPtr found = IntPtr.Zero;
     EnumWindows((h, l) => { if (!IsWindowVisible(h)) return true; var sb = new StringBuilder(256); GetWindowText(h, sb, 256); uint owner; GetWindowThreadProcessId(h, out owner); if ((sb.ToString() == title || (pid == 0 && sb.ToString().StartsWith(title))) && (pid == 0 || owner == pid)) { found = h; return false; } return true; }, IntPtr.Zero);
     return found;
+  }
+  public static bool HitsOtherProcess(int x, int y, uint app) {
+    uint owner;
+    var root = GetAncestor(WindowFromPoint(new POINT { X = x, Y = y }), 2);
+    return GetWindowThreadProcessId(root, out owner) != 0 && owner != app;
   }
   public static string Shot(IntPtr h, string path) {
     RECT r; GetWindowRect(h, out r); int w = r.R - r.L, hh = r.B - r.T; if (w <= 0 || hh <= 0) return "empty";
@@ -170,7 +178,15 @@ try {
   "selection card: $($card.width)x$($card.height)"
   $fixtureBounds = New-Object W+RECT
   if (-not [W]::GetWindowRect([W]::Find($fixtureTitle, 0), [ref]$fixtureBounds)) { throw '测试页面窗口不再可用' }
-  [void](Hook @{ type = 'outside-click'; x = $fixtureBounds.L + 30; y = $fixtureBounds.T + 30 })
+  $outside = $null
+  foreach ($x in @(($fixtureBounds.L + 30), ($fixtureBounds.R - 30), [int](($fixtureBounds.L + $fixtureBounds.R) / 2))) {
+    foreach ($y in @(($fixtureBounds.T + 30), ($fixtureBounds.B - 30), [int](($fixtureBounds.T + $fixtureBounds.B) / 2))) {
+      if ([W]::HitsOtherProcess($x, $y, $p.Id)) { $outside = @{ type = 'outside-click'; x = $x; y = $y }; break }
+    }
+    if ($outside) { break }
+  }
+  if (-not $outside) { throw '测试页完全被 FloWord 窗口遮挡，无法验证外部点击' }
+  [void](Hook $outside)
   $null = WaitFor { param($s) -not $s.text.card } 5 '点外部收起划词卡'
   $cases.Add("划词：工具条不抢焦点 → 点翻译展开划词卡（$($card.width)x$($card.height)，可拖边改大小）→ 点外部收起")
 

@@ -79,6 +79,17 @@ internal static class TestHooks
             case "result-pin-close": return new JsonObject { ["ok"] = UI.ResultCard.TestPinAndClose() };
             case "engine":
                 return await App.Engine.Send((JsonObject)command["message"]!.DeepClone());
+            case "explain-content-denied":
+                return await HostCommands.Content(null!, new JsonObject { ["type"] = "FLOWWORD_EXPLAIN" }, "https://example.test/") as JsonObject ?? new JsonObject();
+            case "selection-language":
+                var selectedLanguage = Uia.SelectionConfigured(command["text"]?.ToString());
+                return new JsonObject { ["language"] = selectedLanguage?.Language, ["text"] = selectedLanguage?.Text };
+            case "ocr-language":
+            {
+                var image = await Load(command["image"]!.ToString());
+                var recognized = await OcrService.RecognizeConfigured(image.Pixels, image.Width, image.Height);
+                return new JsonObject { ["ok"] = true, ["text"] = recognized.Text };
+            }
             case "translation-replay":
                 return await TranslationReplay(command["mode"]?.ToString() ?? "codex-cli", (bool?)command["blocks"] == true, (bool?)command["cancel"] == true);
             case "open":
@@ -319,6 +330,20 @@ internal static class TestHooks
             }
             case "select": UI.GlobalText.Selected(new UI.GlobalText.Selection(command["text"]!.ToString(), command["context"]?.ToString() ?? ""), new Win32.POINT { X = (int)command["x"]!, Y = (int)command["y"]! }); await Task.Delay(600); return new JsonObject { ["ok"] = true };
             case "bar-translate": UI.GlobalText.TestClick("translate"); await Task.Delay(1500); return new JsonObject { ["ok"] = true };
+            // AI 讲解卡：bar-ask 等同在划词工具条点「讲解」；explain-ask 点选项（preset 为选项 id）或输入问题；explain-state 读每轮问答与增量次数
+            case "bar-ask": UI.GlobalText.TestAsk(); await Task.Delay(400); return UI.AskCard.TestState();
+            case "explain-open": UI.AskCard.TestOpen(command["term"]!.ToString(), command["context"]?.ToString() ?? "", new Win32.POINT { X = (int)command["x"]!, Y = (int)command["y"]! }); await Task.Delay(400); return UI.AskCard.TestState();
+            case "explain-ask":
+            {
+                if (UI.AskCard.Current is not { } view) return new JsonObject { ["ok"] = false, ["error"] = "讲解卡没有打开" };
+                var asking = view.TestAsk(command["preset"]?.ToString(), command["question"]?.ToString());
+                if (command["wait"]?.GetValue<bool>() != false) await asking;
+                await Task.Delay((int?)command["delay"] ?? 300);
+                return UI.AskCard.TestState();
+            }
+            case "explain-stop": UI.AskCard.Current?.Stop(); await Task.Delay(200); return UI.AskCard.TestState();
+            case "explain-state": return UI.AskCard.TestState();
+            case "explain-close": UI.AskCard.TestClose(); await Task.Delay(200); return UI.AskCard.TestState();
             case "selection-pin": UI.GlobalText.TestPin(); await Task.Delay(250); return new JsonObject { ["ok"] = true };
             case "selection-close": UI.GlobalText.TestDismiss(); return new JsonObject { ["ok"] = true };
             case "program-scope":

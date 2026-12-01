@@ -1,3 +1,26 @@
+# AI 讲解、语言范围和语境复习后端（2026-12-01）
+
+## AI 讲解
+
+- `npm run native:test:ask -- -Mode real` 通过。原生卡片经本机 HTTPS 接收跨分块的 UTF-8 回答，完成时记录到 7 次增量。第二次提问命中缓存且增量为 0。另验证了关闭联网（`offline`）、缺配置（`unconfigured`）、MyMemory（`unsupported`）、连接中断（`failed`）、关卡取消（`cancelled`）和学习网页请求拒绝。证据见 [原生卡片状态](test-results/native/ask/states.txt)。
+- 单测（`tests/explain.test.ts`、`tests/desktop-stream-fetch.test.ts`）补充覆盖联网已开但模式为 `off` 时返回 `unsupported`、超 6 并发返回 `busy`、本机 CLI 整段返回（`streamed: false`），以及桌面流式 `fetch` 垫片的多字节中文分块、`netEnd` 报错与中途取消。
+- 桥接测试（20 项）验证讲解专属字段、输出结构和固定提示词。付费模型、本机真实 CLI 模型的回答质量和延迟待实际使用验收。
+
+## 学习语言范围
+
+- 原生联调通过法语、日语识别及中文与未启用俄语的排除。用本机模型夹具完成法语到繁体中文、法语词条入库、统计和筛选。学习浏览器实际显示日语划词工具条。多语言启用时的英语 OCR 回退通过固定图片实测；静默识别同步接入多语言 OCR 路径。
+- 单测（`tests/learning-languages.test.ts`）覆盖七语识别、语言分组分页、改语种后同名合并及迁移出处和 FSRS、旧备份兼容、MyMemory 语言对与模型缓存区分。本机的 Windows OCR 与 OneCore 语音只列出中文，另有 SAPI 美英英语中的美音。其他学习语言的 OCR、发音与词本朗读调用方待联调。
+
+## 单词本语境复习
+
+- 单测（`tests/review-quiz.test.ts`）覆盖四种题型、词形与短语定位、无原句单词选义、原句轮换、长句截取、干扰项排除、禁用听音时回退拼写、弯撇号/多接受形式与自动评分。原生引擎验证从随包词典补齐选项、自动评分进入 FSRS、换句重考、斩与恢复，旧取卡接口保持不变。
+- 新复习页面的题目展示、快捷键和本轮小结待前端验收。
+
+## 共同检查
+
+- `npm run check:brand`、`npm run typecheck`（0 错误）、Vitest **67 文件 507 项**、**20 项**桥接测试、扩展生产构建与**全部 26 组**扩展浏览器回归（`npm run verify`）一次性全量通过，记录见 [扩展全量](test-results/backend-extension-final-full.log)。
+- Windows x64 Debug 构建（`npm run native:build`）0 错误；原生全量回归（`npm run native:test`）一次性全量通过 **47 项**（`native-e2e.ps1` 15 项 + `native-global-hooks.ps1` 23 项 + `native-update.ps1` 9 项；共享剪贴板真实输入沿用默认跳过），记录见 [原生全量](test-results/backend-native-regression.log)。
+
 # FloWord 0.11.0 核心交互性能回归（2026-12-01）
 
 | 路径 | 优化前中位耗时 | 优化后中位耗时 | 回放口径 |

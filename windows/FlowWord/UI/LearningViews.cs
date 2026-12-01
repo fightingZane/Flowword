@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using FlowWord.Core;
 using System.Text.RegularExpressions;
 using Microsoft.UI;
 using Microsoft.UI.Text;
@@ -128,7 +129,7 @@ internal static partial class LearningViews
     }
 
     // ExpressionCard 表达卡：标题行只放朗读与加入，释义占满整行，下方一行是用法说明与认识 / 不认识
-    public static Grid ExpressionCard(JsonObject expression, string state, bool saved, Func<Task<bool>> onAdd)
+    public static Grid ExpressionCard(JsonObject expression, string state, bool saved, Func<Task<bool>> onAdd, Action? onAsk = null)
     {
         var text = expression["text"]?.ToString() ?? ""; var meaning = expression["meaning"]?.ToString() ?? ""; var kind = expression["partOfSpeech"]?.ToString() ?? ""; var reason = expression["reason"]?.ToString() ?? "";
         var title = new Grid { ColumnSpacing = 6 };
@@ -151,6 +152,7 @@ internal static partial class LearningViews
             var feedback = Ui.Link(label, async () => { await App.Engine.Send(new JsonObject { ["type"] = "FLOWWORD_KNOWLEDGE_SET", ["text"] = text, ["knowledge"] = value }); App.Shell?.Notice($"已记为「{label}」，只影响推荐顺序", false); });
             feedback.FontSize = 12; tools.Children.Add(feedback);
         }
+        if (onAsk is not null) tools.Children.Add(AskCard.AskLink("问 AI", onAsk));
         var stripe = new Border { Width = 3, CornerRadius = new CornerRadius(2), Background = state == "saved" ? Ui.Accent : state == "unknown" ? UnknownBrush : state == "known" ? KnownBrush : Ui.Subtle, Margin = new Thickness(0, 4, 10, 4) };
         var body = Ui.Stack(2, title, Ui.Text(meaning, 14), tools, reasonText);
         var grid = new Grid(); grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -205,7 +207,7 @@ internal static class Speech
         catch { return null; }
     }
 
-    public static async void Speak(string text, bool british = false)
+    public static async void Speak(string text, bool british = false, string? language = null)
     {
         var current = ++request;
         await gate.WaitAsync();
@@ -214,8 +216,10 @@ internal static class Speech
             if (current != request) return;
             var clipped = text.Length > 1500 ? text[..1500] : text;
             synthesizer ??= new SpeechSynthesizer();
-            var language = british ? "en-GB" : "en-US";
-            var voice = SpeechSynthesizer.AllVoices.FirstOrDefault(item => item.Language.Equals(language, StringComparison.OrdinalIgnoreCase));
+            var nonEnglish = LearningLanguages.Known(language) && language != "en";
+            var tag = nonEnglish ? language! : british ? "en-GB" : "en-US";
+            var voice = SpeechSynthesizer.AllVoices.FirstOrDefault(item => item.Language.Equals(tag, StringComparison.OrdinalIgnoreCase) ||
+                (nonEnglish && item.Language.StartsWith(tag + "-", StringComparison.OrdinalIgnoreCase)));
             if (voice is not null)
             {
                 try { sapiVoice?.GetType().InvokeMember("Speak", System.Reflection.BindingFlags.InvokeMethod, null, sapiVoice, ["", 3]); } catch { }
@@ -224,6 +228,12 @@ internal static class Speech
                 if (current != request) { stream.Dispose(); return; }
                 player.Source = Windows.Media.Core.MediaSource.CreateFromStream(stream, stream.ContentType);
                 player.Play();
+                return;
+            }
+            if (nonEnglish)
+            {
+                var notice = "没有安装 " + LearningLanguages.Find(language).Name + " 语音，可在 Windows 设置里添加";
+                App.Shell?.Notice(notice, true); App.Host.Balloon("没有安装所选朗读语音", notice);
                 return;
             }
             var lcid = british ? "809" : "409";

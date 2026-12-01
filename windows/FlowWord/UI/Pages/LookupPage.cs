@@ -46,6 +46,7 @@ internal sealed class LookupPage : AppPage
     private Task LookupWord(string text, int current)
     {
         results.Children.Add(LearningViews.WordDetails(text, (word, meaning, kind) => Save(word, meaning, kind), () => current == version));
+        if (AskPresets.IsTerm(text)) results.Children.Add(AskCard.Inline(text));
         return Task.CompletedTask;
     }
 
@@ -75,7 +76,8 @@ internal sealed class LookupPage : AppPage
         sentenceHost.Children.Clear();
         sentenceHost.Children.Add(LearningViews.Sentence(text, expressions.Select(item => new Mark(item["text"]?.ToString() ?? "", item["meaning"]?.ToString() ?? "", "new")), 20, null, word => { input.Text = word; mode.SelectedIndex = 1; _ = Run(); }));
         expressionsHost.Children.Add(Ui.Subtitle("值得记住的表达"));
-        foreach (var item in expressions) expressionsHost.Children.Add(LearningViews.ExpressionCard(item, "new", false, () => Save(item["text"]?.ToString() ?? "", item["meaning"]?.ToString() ?? "", item["kind"]?.ToString() == "word" ? "word" : "phrase", item["partOfSpeech"]?.ToString() ?? "未分类")));
+        foreach (var item in expressions) expressionsHost.Children.Add(LearningViews.ExpressionCard(item, "new", false, () => Save(item["text"]?.ToString() ?? "", item["meaning"]?.ToString() ?? "", item["kind"]?.ToString() == "word" ? "word" : "phrase", item["partOfSpeech"]?.ToString() ?? "未分类"),
+            () => AskCard.OpenFrom(expressionsHost, item["text"]?.ToString() ?? "", AskCard.SentenceAround(text, item["text"]?.ToString() ?? ""))));
         Motion.Enter(expressionsHost.Children.Cast<UIElement>(), 10, 35, 240);
     }
 

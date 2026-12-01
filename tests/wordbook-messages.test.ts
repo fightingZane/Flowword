@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ runtime: vi.fn(), query: vi.fn(), tab: vi.fn(), save: vi.fn(), list: vi.fn(), page: vi.fn(), summary: vi.fn(),
   occurrences: vi.fn(), occurrence: vi.fn(), batch: vi.fn(), deletion: vi.fn(), undo: vi.fn(), export: vi.fn(), import: vi.fn(), due: vi.fn(), grade: vi.fn(), status: vi.fn() }));
-vi.mock('wxt/browser', () => ({ browser: { runtime: { id: 'test-extension', getURL: (path: string) => `chrome-extension://test-extension${path}`, sendMessage: mocks.runtime }, tabs: { query: mocks.query, sendMessage: mocks.tab } } }));
+vi.mock('wxt/browser', () => ({ browser: { storage: { local: { get: async () => ({}) } }, runtime: { id: 'test-extension', getURL: (path: string) => `chrome-extension://test-extension${path}`, sendMessage: mocks.runtime }, tabs: { query: mocks.query, sendMessage: mocks.tab } } }));
 vi.mock('../src/storage/wordbook', () => ({ saveEntry: mocks.save, allEntries: mocks.list, savedEntryIds: mocks.status, queryEntries: mocks.page, bookSummary: mocks.summary,
   entryOccurrences: mocks.occurrences, updateOccurrence: mocks.occurrence, batchEntries: mocks.batch, deleteEntries: mocks.deletion, undoDelete: mocks.undo,
   exportBackup: mocks.export, importBackup: mocks.import, reviewDue: mocks.due, gradeReview: mocks.grade }));

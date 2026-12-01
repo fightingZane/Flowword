@@ -7,7 +7,7 @@ using Microsoft.UI.Xaml.Navigation;
 
 namespace FlowWord.UI.Pages;
 
-// SettingsPage 设置：6 个分类（翻译服务、快捷键、功能选项、外观、数据、更新），支持跨分类搜索。
+// SettingsPage 设置：7 个分类（翻译服务、语言、快捷键、功能选项、外观、数据、更新），支持跨分类搜索。
 // 「功能选项」按功能页分小节（视频字幕、屏幕取词、学习浏览器、单词本），每节标题旁可一键打开功能页，
 // 同一开关通过 FeatureOptions 与功能页双向同步
 internal sealed class SettingsPage : AppPage
@@ -31,7 +31,7 @@ internal sealed class SettingsPage : AppPage
     private readonly TextBlock providerStatus = Ui.Caption("");
     private readonly StackPanel cloudFields, cliFields;
     private readonly Border modelSection;
-    private readonly UIElement videoSection, screenSection, browserSection, wordbookSection;
+    private readonly UIElement videoSection, screenSection, explainSection, browserSection, wordbookSection;
     private readonly UIElement updateCard;
     private readonly FontIcon updateIcon = Ui.Icon("", 28);
     private readonly TextBlock updateTitle = Ui.Strong("");
@@ -62,7 +62,13 @@ internal sealed class SettingsPage : AppPage
         modelSection = Ui.Card(Ui.Stack(12, Ui.Row(12, Ui.Strong("翻译服务"), providerMode), cloudFields, cliFields, actions, providerStatus), 16);
         Add(modelSection);
 
-        // 2. 快捷键
+        // 2. 语言：学习语言范围、主学语言、识别方式与译文语言
+        Category("language", "语言");
+        Section("学习语言", "选你在学的语言和译文用的语言。只学英语时保持默认即可。");
+        var languages = new LanguageSettings();
+        foreach (var row in languages.Rows) keywords[Add(row)] = "语言 学习语言 主学语言 译文语言 识别语言 英语 法语 德语 西班牙语 俄语 日语 韩语 语言包 繁體中文 简体中文";
+
+        // 3. 快捷键
         Category("hotkeys", "快捷键");
         Section("全局快捷键", "关闭主窗口后在任何地方都能用。点输入框后直接按下新的组合键（需含 Ctrl 或 Alt）。");
         foreach (var (action, label, description) in new[]
@@ -75,7 +81,7 @@ internal sealed class SettingsPage : AppPage
         })
             Add(Ui.SettingRow("\uE765", label, description, HotkeyEditor(action)));
 
-        // 3. 功能选项（按功能页分小节，与功能页双向同步）
+        // 4. 功能选项（按功能页分小节，与功能页双向同步）
         Category("features", "功能选项");
         Section("功能选项", "各功能的完整选项清单。同一个开关在这里和功能页里实时同步。");
 
@@ -85,13 +91,16 @@ internal sealed class SettingsPage : AppPage
         screenSection = Subsection("屏幕取词", "框选翻译、长文对照方式、剪贴板翻译、静默识别、全局划词与悬浮查词。", "screen");
         foreach (var row in FeatureOptions.ScreenTextRows(full: true)) Add(row);
 
+        explainSection = Subsection("AI 讲解", "划词「✦ 讲解」、悬停术语「问 AI」和卡片里点词时用到的常用问题与回答长度。", "screen");
+        foreach (var row in AskSettings.Rows()) Add(row);
+
         browserSection = Subsection("学习浏览器", "只影响主窗口里的「学习浏览器」页面。", "browser");
         foreach (var row in FeatureOptions.BrowserRows()) Add(row);
 
         wordbookSection = Subsection("单词本", "Anki 连接与词本备份恢复。", "wordbook");
         foreach (var row in FeatureOptions.WordbookRows()) Add(row);
 
-        // 4. 外观
+        // 5. 外观
         Category("appearance", "外观");
         Section("外观", "");
         var theme = FeatureOptions.BoundCombo(
@@ -102,13 +111,13 @@ internal sealed class SettingsPage : AppPage
             ("system", "跟随系统"), ("light", "浅色"), ("dark", "深色"));
         Add(Ui.SettingRow("\uE790", "主题", "主窗口、结果卡和悬浮球菜单", theme));
 
-        // 5. 数据
+        // 6. 数据
         Category("data", "数据");
         Section("数据", "所有收藏、复习记录和设置都只保存在本机。");
         Add(Ui.SettingRow("\uE8B7", "数据文件夹", AppPaths.DataDir, Ui.Button("打开", null, () => _ = Windows.System.Launcher.LaunchFolderPathAsync(AppPaths.DataDir))));
         Add(Ui.SettingRow("\uEDE1", "备份与恢复", "在单词本页导出或导入 JSON 备份（不含模型密钥）", Ui.Button("打开单词本", null, () => App.Shell?.Open("wordbook"))));
 
-        // 6. 更新
+        // 7. 更新
         Category("update", "更新");
         Section("更新", "检查并安装 FloWord 原生版的新版本。单词本、复习记录和设置都在数据文件夹里，更新不会改动。");
         updateCard = Add(BuildUpdateCard());
@@ -349,6 +358,9 @@ internal sealed class SettingsPage : AppPage
             case "hotkeys":
                 Select("hotkeys");
                 break;
+            case "language":
+                Select("language");
+                break;
             case "features:video":
                 Select("features");
                 scrollTo = videoSection;
@@ -356,6 +368,10 @@ internal sealed class SettingsPage : AppPage
             case "selection" or "features:screen":
                 Select("features");
                 scrollTo = screenSection;
+                break;
+            case "explain" or "features:explain":
+                Select("features");
+                scrollTo = explainSection;
                 break;
             case "features:browser":
                 Select("features");

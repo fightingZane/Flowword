@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 const state = vi.hoisted(() => ({ config: { mode: 'cloud', endpoint: 'https://fixture.test/chat', model: 'mock', apiKey: 'fixture-key', protocol: 'chat-completions' }, cached: undefined as string | undefined }));
-vi.mock('wxt/browser', () => ({ browser: { permissions: { contains: async () => true } } }));
-vi.mock('../src/services/learning-background', () => ({ effectiveProvider: async () => state.config }));
+vi.mock('wxt/browser', () => ({ browser: { storage: {}, permissions: { contains: async () => true } } }));
+vi.mock('../src/services/learning-background', () => ({ learningLanguage: async () => ({ source: 'en', target: 'zh-CN' }), effectiveProvider: async () => state.config }));
 vi.mock('../src/storage/provider', () => ({ CODEX_BRIDGE_ENDPOINT: 'http://127.0.0.1:17863', cachedTranslation: async () => state.cached, cacheTranslation: async () => {} }));
 vi.mock('../src/services/request-metrics', () => ({ measureModelRequest: async (_backend: unknown, _task: unknown, run: (fetch: typeof globalThis.fetch) => unknown, fetch: typeof globalThis.fetch) => run(fetch) }));
 import { cancelAnalyses, handleAnalysisMessage, parseAnalysis } from '../src/services/sentence-analysis';

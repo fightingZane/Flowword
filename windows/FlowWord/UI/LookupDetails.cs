@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using FlowWord.Core;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
@@ -36,10 +37,13 @@ internal static partial class LearningViews
         return container.Children.Count;
     }
 
-    // WordDetails 共用查词正文，立即显示离线结果，再独立加载收藏原句与已启用的 AI 例句
-    public static StackPanel WordDetails(string raw, Func<string, string, string, Task<bool>> save, Func<bool> current, bool compact = false)
+    // WordDetails 共用查词正文，立即显示离线结果，再独立加载收藏原句与已启用的 AI 例句；ask 不为空时在加入按钮旁给「✦ 讲解」
+    public static StackPanel WordDetails(string raw, Func<string, string, string, Task<bool>> save, Func<bool> current, bool compact = false, Action<string>? ask = null)
     {
-        var (word, entry) = raw.Contains(' ') ? (raw, App.Dictionary.Lookup(raw)) : WordLookup.Find(raw);
+        var enabled = LearningLanguages.Enabled;
+        var offlineEnglish = LearningLanguageDetector.EnglishOnly(enabled) ||
+            LearningLanguageDetector.Detect(raw, enabled, LearningLanguages.Primary, LearningLanguages.Detect) == "en";
+        var (word, entry) = !offlineEnglish ? (raw, null) : raw.Contains(' ') ? (raw, App.Dictionary.Lookup(raw)) : WordLookup.Find(raw);
         var phonetic = entry?["phonetic"]?.ToString();
         var meaning = entry?["translation"]?.ToString() ?? "";
         var head = Ui.Row(8, Ui.Strong(word, compact ? 18 : 28));
@@ -53,7 +57,7 @@ internal static partial class LearningViews
             ((StackPanel)add.Content).Children.OfType<TextBlock>().First().Text = ok ? "已加入" : "重试收藏";
             add.IsEnabled = !ok;
         };
-        var offline = Ui.Stack(8, head, Ui.Text(meaning.Length > 0 ? meaning : "离线词典暂未收录释义", 15), add);
+        var offline = Ui.Stack(8, head, Ui.Text(meaning.Length > 0 ? meaning : "离线词典暂未收录释义", 15), ask is null ? add : Ui.Row(8, add, AskCard.AskButton("讲解", () => ask(word))));
         var mine = Ui.Stack(6, Ui.Caption("正在查找…"));
         var examples = Ui.Stack(8, LearningViews.Skeleton(2));
         var body = Ui.Stack(10, Ui.Card(offline, 12), Ui.Card(Ui.Stack(6, Ui.Strong("收藏原句"), mine), 12), Ui.Card(Ui.Stack(6, Ui.Strong("AI 双语例句"), examples), 12));
@@ -77,7 +81,11 @@ internal static partial class LearningViews
             if (!current()) return;
             examples.Children.Clear();
             if (result["ok"]?.GetValue<bool>() != true) { examples.Children.Add(Ui.Caption(result["error"]?.ToString() ?? "AI 释义暂不可用。")); return; }
-            if (result["translation"]?.ToString() is { Length: > 0 } translation) examples.Children.Add(Ui.Text(translation, 15));
+            if (result["translation"]?.ToString() is { Length: > 0 } translation)
+            {
+                if (meaning.Length == 0) meaning = translation;
+                examples.Children.Add(Ui.Text(translation, 15));
+            }
             foreach (var example in (result["examples"] as JsonArray)?.OfType<JsonObject>() ?? [])
                 examples.Children.Add(Ui.Card(Ui.Stack(2, Ui.Text(example["sentence"]?.ToString() ?? "", 14), Ui.Body2(example["translation"]?.ToString() ?? "")), 8));
             examples.Children.Add(Ui.Caption("例句由模型生成，仅供参考"));

@@ -49,11 +49,25 @@ internal class FloatWindow : Window
     public new Win32.RECT Bounds { get { Win32.GetWindowRect(Hwnd, out var rect); return rect; } }
 }
 
-// FloatingCard 是字幕卡与划词卡：顶部可拖动的标题栏（钉住、关闭），可选的原图条，中间可滚动的学习内容，底部操作。
+// ICardContent 浮动卡片里放的内容：Body 在中间可滚动，Footer 固定在底部。字幕卡、划词卡用 SentenceView，AI 讲解卡用 AskView
+internal interface ICardContent
+{
+    StackPanel Body { get; }
+    StackPanel Footer { get; }
+    event Action? Changed;
+    bool Editing { get; }
+    void Cancel();
+    void Render();
+}
+
+// FloatingCard 是字幕卡、划词卡与 AI 讲解卡：顶部可拖动的标题栏（钉住、关闭），可选的原图条，中间可滚动的内容，底部操作。
 // 每次出现时按内容自动适配高度、按文字长短适配宽度；用户拖边或右下角手柄改过大小后，本次不再自动改
 internal sealed class FloatingCard : FloatWindow
 {
-    public SentenceView View { get; }
+    public ICardContent View { get; }
+    // MaxHeightRatio 自动贴合高度时最多占所在屏幕工作区的比例，超出后在卡内滚动（讲解卡用 0.6）
+    public double MaxHeightRatio { get; set; } = 1;
+    public ScrollViewer Scroller => scroller;
     public bool Pinned { get; private set; }
     public event Action? Dismissed;
     public event Action? GeometryChanged;
@@ -67,7 +81,7 @@ internal sealed class FloatingCard : FloatWindow
     private readonly Grid bottom = new() { Padding = new Thickness(12, 8, 4, 6), BorderThickness = new Thickness(0, 1, 0, 0) };
     private bool userSized, fitQueued;
 
-    public FloatingCard(SentenceView view, bool pinnable, Action? menu = null) : base($"{Brand.Name} 卡片", false, true)
+    public FloatingCard(ICardContent view, bool pinnable, Action? menu = null, string windowTitle = "卡片") : base($"{Brand.Name} {windowTitle}", false, true)
     {
         View = view;
         root.Background = Ui.Res("SolidBackgroundFillColorBaseBrush");
@@ -176,7 +190,7 @@ internal sealed class FloatingCard : FloatWindow
         var position = AppWindow.Position;
         var (_, work, _) = Win32.MonitorAt(new Win32.POINT { X = position.X + size.Width / 2, Y = position.Y + 10 });
         var gap = (int)(12 * scale);
-        var height = (int)Math.Round(Math.Clamp(root.DesiredSize.Height, 120, work.Height / scale - 24) * scale) + Frame;
+        var height = (int)Math.Round(Math.Clamp(root.DesiredSize.Height, 120, Math.Max(120, work.Height / scale * MaxHeightRatio - 24)) * scale) + Frame;
         var y = position.Y; if (y + height > work.Bottom - gap) y = Math.Max(work.Top + gap, work.Bottom - gap - height);
         if (Math.Abs(size.Height - height) <= 2 && y == position.Y) return;
         fitting = true; AppWindow.MoveAndResize(new RectInt32(position.X, y, size.Width, height)); fitting = false;

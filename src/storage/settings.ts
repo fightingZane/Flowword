@@ -1,6 +1,7 @@
 import { browser } from 'wxt/browser';
 import type { Appearance, BallPosition, Settings } from '../core/types';
 import { DEFAULT_HOVER_PANEL, sanitizeHoverPanel } from '../core/hover-panel';
+import { sanitizeLanguageSettings, type LanguageSettings } from '../core/languages';
 
 export const STORAGE = {
   enabled: 'flowword.enabled.v1',
@@ -10,6 +11,7 @@ export const STORAGE = {
   offset: 'flowword.offset.v1',
   appearance: 'flowword.appearance.v1',
   onlineTranslation: 'flowword.onlineTranslation.v1',
+  language: 'flowword.language.v1',
 } as const;
 
 export const DEFAULT_APPEARANCE: Appearance = { fontSize: 16, panelTheme: 'dark', ballColor: '#355f47', ballStyle: 'glass', ballPlacement: 'free', ballOpacity: 90, panelWidth: 460, panelHeight: 620 };
@@ -58,11 +60,16 @@ export async function readSettings(): Promise<Settings> {
     offset: sanitizeOffset(stored[STORAGE.offset]),
     appearance: sanitizeAppearance(stored[STORAGE.appearance]),
     onlineTranslation: stored[STORAGE.onlineTranslation] === true,
+    language: sanitizeLanguageSettings(stored[STORAGE.language]),
   };
 }
 
 export async function writeSetting<K extends keyof Settings>(key: K, value: Settings[K]): Promise<void> {
-  await browser.storage.local.set({ [STORAGE[key]]: value });   // 单独写入字段，避免多标签页覆盖其他设置
+  await browser.storage.local.set({ [STORAGE[key]]: key === 'language' ? sanitizeLanguageSettings(value) : value });   // 单独写入字段，避免多标签页覆盖其他设置
+}
+
+export async function readLanguageSettings(): Promise<LanguageSettings> {
+  return sanitizeLanguageSettings((await browser.storage.local.get(STORAGE.language))[STORAGE.language]);
 }
 
 let appearanceQueue = Promise.resolve();

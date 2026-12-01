@@ -39,7 +39,7 @@ flowword-archive v2统一保存entries/videos/captures/occurrences/undo，旧wor
 settings iframe必须持有后台签发且绑定tab/frame的限时授权，独立扩展设置页仍允许直接打开；连接测试不保存配置。
 
 ## 0.7 网页来源与选区（当前实现）
-canonical DB 维持 v3，来源复用内部 videos 存储，captures 按 sourceId 索引，保留旧 videoId 和主键。备份 v5 支持 video、web、desktop 三类来源，兼容导入 v1–v4。桌面来源按程序分组，按识别方式、标题、媒体时间和原句归档，不写虚构地址
+canonical DB v4 给旧词条补英语代码，并按语言和词条 ID 建索引。英文沿用原有 ID，其他语种在 ID 中带语言代码。改语种与迁移出处在同一事务提交。来源复用内部 videos 存储，captures 按 sourceId 索引，保留旧 videoId 和主键。备份 v5 支持 video、web、desktop 三类来源和词条语言，导入旧备份时缺省语言为英语。桌面来源按程序分组，按识别方式、标题、媒体时间和原句归档
 SelectionApp与视频UI是独立ShadowRoot，普通已授权页不要求video存在。选区只在本地采样，点击后才用后台共享调度翻译；保留捕获时URL/title防SPA错归档，URL变化取消所有旧选区请求并关闭固定卡片
 Selection使用可见Selection.toString而非Range.toString，不读输入区/编辑器/插件，跨选中间敏感元素也拒绝。UI的ShadowRoot用于样式和事件隔离，不构成对宿主网页脚本的内容保密边界；Key仍只在扩展DB及受限跨来源设置iframe中
 网页回看只打开原文/可选文本片段链接，不向播放器发送seek/play；失败不能假造视频时间

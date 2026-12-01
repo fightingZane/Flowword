@@ -1,13 +1,13 @@
 import { browser } from 'wxt/browser';
 export type MetricBackend = 'cloud-chat' | 'cloud-responses' | 'codex-cli' | 'mymemory';
-export type MetricTask = 'translate' | 'context' | 'lookup' | 'analysis';
+export type MetricTask = 'translate' | 'context' | 'lookup' | 'analysis' | 'explain';
 export interface RequestMetric { backend: MetricBackend; task: MetricTask; sent: number; success: number; failed: number; cancelled: number; totalMs: number; maxMs: number }
 const KEY = 'flowword.requestMetrics.v1';
 let queue = Promise.resolve();
 // recordRequestMetric 将单次实际已发请求的有限聚合写入本机，record不含正文网址密钥，所有写入由后台串行执行
 export async function recordRequestMetric(record: { backend: MetricBackend; task: MetricTask; outcome: 'success' | 'failed' | 'cancelled'; elapsedMs: number }): Promise<void> {
   if (!record || typeof record !== 'object') return;
-  if (!['cloud-chat', 'cloud-responses', 'codex-cli', 'mymemory'].includes(record.backend) || !['translate', 'context', 'lookup', 'analysis'].includes(record.task) || !['success', 'failed', 'cancelled'].includes(record.outcome) || !Number.isFinite(record.elapsedMs) || record.elapsedMs < 0) return;
+  if (!['cloud-chat', 'cloud-responses', 'codex-cli', 'mymemory'].includes(record.backend) || !['translate', 'context', 'lookup', 'analysis', 'explain'].includes(record.task) || !['success', 'failed', 'cancelled'].includes(record.outcome) || !Number.isFinite(record.elapsedMs) || record.elapsedMs < 0) return;
   const job = queue.then(async () => {
     const rows = await readRequestMetricsRaw(); const previous = rows.find((row) => row.backend === record.backend && row.task === record.task);
     const row = previous ?? { backend: record.backend, task: record.task, sent: 0, success: 0, failed: 0, cancelled: 0, totalMs: 0, maxMs: 0 };
@@ -20,7 +20,7 @@ export async function recordRequestMetric(record: { backend: MetricBackend; task
 async function readRequestMetricsRaw(): Promise<RequestMetric[]> {
   const stored = (await browser.storage.local.get(KEY))[KEY];
   if (!Array.isArray(stored)) return [];
-  return stored.filter((row) => row && ['cloud-chat', 'cloud-responses', 'codex-cli', 'mymemory'].includes(row.backend) && ['translate', 'context', 'lookup', 'analysis'].includes(row.task) && ['sent', 'success', 'failed', 'cancelled', 'totalMs', 'maxMs'].every((key) => Number.isFinite(row[key]) && row[key] >= 0)).slice(0, 16).map(({ backend, task, sent, success, failed, cancelled, totalMs, maxMs }) => ({ backend, task, sent, success, failed, cancelled, totalMs, maxMs }));
+  return stored.filter((row) => row && ['cloud-chat', 'cloud-responses', 'codex-cli', 'mymemory'].includes(row.backend) && ['translate', 'context', 'lookup', 'analysis', 'explain'].includes(row.task) && ['sent', 'success', 'failed', 'cancelled', 'totalMs', 'maxMs'].every((key) => Number.isFinite(row[key]) && row[key] >= 0)).slice(0, 20).map(({ backend, task, sent, success, failed, cancelled, totalMs, maxMs }) => ({ backend, task, sent, success, failed, cancelled, totalMs, maxMs }));
 }
 // readRequestMetrics 等待已排队聚合后读取，无参数，不让设置统计读到尚未结算的旧计数
 export async function readRequestMetrics(): Promise<RequestMetric[]> { await queue; return readRequestMetricsRaw(); }

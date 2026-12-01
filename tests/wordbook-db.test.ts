@@ -197,8 +197,9 @@ describe('网页来源与旧视频数据兼容', () => {
     expect(await book.entryOccurrences(saved.id)).toHaveLength(1);
     expect((await book.reviewDue({ sourceKind: 'desktop' }))[0]?.contexts[0]?.capture.source?.desktop?.process).toBe('msedge');
   });
-  it('已存在DBv2升级v3只补来源字段与索引，不改键和复习资料', async () => {
-    const entry = { ...book.validateEntry(value()), status: 'learning' as const, review: { dueAt: 10, repetitions: 1, intervalDays: 1, lapses: 0 } };
+  it('已存在DBv2升级v4补来源与英语语言索引，保留键和复习资料', async () => {
+    const { language: _language, ...validated } = book.validateEntry(value());
+    const entry = { ...validated, status: 'learning' as const, review: { dueAt: 10, repetitions: 1, intervalDays: 1, lapses: 0 } };
     entry.contexts = entry.contexts.map(({ source: _source, ...context }) => context);
     const context = entry.contexts[0]!; const captureId = JSON.stringify(['video-a', context.time, context.sentence]); const occurrenceId = JSON.stringify([entry.id, captureId]);
     const request = indexedDB.open('flowword-archive', 2); request.onupgradeneeded = () => { for (const name of ['entries', 'videos', 'captures', 'occurrences', 'meta', 'undo']) request.result.createObjectStore(name, { keyPath: 'id' }); };
@@ -207,7 +208,10 @@ describe('网页来源与旧视频数据兼容', () => {
       tx.objectStore('entries').put(entry); tx.objectStore('videos').put({ id: 'video-a', url: context.url, title: 'Old video', updatedAt: 2 });
       tx.objectStore('captures').put({ ...context, id: captureId, videoId: 'video-a' }); tx.objectStore('occurrences').put({ id: occurrenceId, entryId: entry.id, captureId, text: entry.text, translation: entry.translation, createdAt: 1 });
       tx.objectStore('meta').put({ id: 'canonical-v2', at: 1 }); tx.oncomplete = () => resolve(); tx.onabort = () => reject(tx.error); }); old.close();
-    expect((await archive.canonicalDatabase()).version).toBe(3); expect((await book.queryEntries({ sourceId: 'video-a' })).entries[0]?.review).toEqual(entry.review);
+    const upgraded = await archive.canonicalDatabase();
+    expect(upgraded.version).toBe(4);
+    expect(upgraded.transaction('entries').objectStore('entries').index('language').keyPath).toEqual(['language', 'id']);
+    expect((await book.queryEntries({ sourceId: 'video-a', language: 'en' })).entries[0]).toMatchObject({ id: entry.id, language: 'en', review: entry.review });
     const rows = await book.entryOccurrences(entry.id); expect(rows[0]?.id).toBe(occurrenceId); expect(rows[0]?.capture).toMatchObject({ id: captureId, sourceId: 'video-a', time: 1, source: { kind: 'video' } });
   });
   it('网页损坏备份全量拒绝，网页删除撤销与改名保留真实来源', async () => {
