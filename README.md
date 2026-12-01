@@ -274,6 +274,20 @@ npm run native:test:ui    # 深浅主题 × 宽窄窗口自动化截图矩阵
 
 ---
 
+## Star History
+
+<div align="center">
+  <a href="https://github.com/fightingZane/Flowword/stargazers">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/assets/star-history-dark.svg" />
+      <source media="(prefers-color-scheme: light)" srcset="docs/assets/star-history-light.svg" />
+      <img alt="FloWord Star History" src="docs/assets/star-history-light.svg" width="88%" />
+    </picture>
+  </a>
+</div>
+
+---
+
 <div align="center">
 
 **如果你喜欢 FloWord，欢迎点一颗 ⭐ Star 支持项目持续进化！**

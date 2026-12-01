@@ -1,0 +1,39 @@
+name: Star History
+
+on:
+  schedule:
+    # 每天 UTC 04:17（北京时间 12:17）自动更新 Star History 图表
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: star-history
+  cancel-in-progress: false
+
+jobs:
+  update-star-history:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Fetch and sanitize Star History SVGs
+        run: node scripts/update-star-history.mjs docs/assets
+
+      - name: Commit updated charts if changed
+        run: |
+          if git diff --quiet -- docs/assets/star-history-dark.svg docs/assets/star-history-light.svg; then
+            echo "No star history changes."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/assets/star-history-dark.svg docs/assets/star-history-light.svg
+          git commit -m "chore(docs): update star history charts"
+          git push
