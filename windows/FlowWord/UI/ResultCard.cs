@@ -1,10 +1,12 @@
 using System.Numerics;
 using FlowWord.Core;
+using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Hosting;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.UI.Xaml.Shapes;
@@ -27,6 +29,10 @@ internal sealed class ResultCard : Window
     private readonly ToggleButton pin = new() { Padding = new Thickness(7), MinWidth = 0 };
     private readonly Border tools = new() { CornerRadius = new CornerRadius(6), Padding = new Thickness(2), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 6, 6, 0), Opacity = 0 };
     private bool shown, pinned, userSized, sizing, fitQueued;
+    private uint? movePointerId;
+    private Win32.POINT moveCursorStart;
+    private Win32.RECT moveWindowStart;
+    private bool fitAfterMove;
     private readonly TaskCompletionSource ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public Task Ready => ready.Task;
     public string RecognizedText => view.Text;
@@ -52,7 +58,7 @@ internal sealed class ResultCard : Window
         Theme.Apply(root);
         var dark = Theme.Requested == ElementTheme.Dark || (Theme.Requested == ElementTheme.Default && Theme.IsDark());
         root.Background = new SolidColorBrush(Ui.Hex(dark ? "#202020" : "#FAFAFA"));
-        // 顶部：框选图片，按住图片可拖动窗口；钉住与关闭浮在右上角，悬停时出现
+        // 顶部：框选图片与留白可按住拖动窗口；钉住与关闭浮在右上角，悬停时出现
         var picture = new Image { Source = image, MaxWidth = layout.Image.Width, MaxHeight = layout.Image.Height, Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         var figure = new Grid { Margin = new Thickness(CardLayout.Padding, CardLayout.Padding, CardLayout.Padding, 0), Height = layout.Image.Height };
         figure.Children.Add(new Border { Child = picture, CornerRadius = new CornerRadius(6), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
@@ -62,8 +68,17 @@ internal sealed class ResultCard : Window
         tools.Child = Ui.Row(2, pin, close); tools.Background = Ui.Res("AcrylicBackgroundFillColorDefaultBrush");
         figure.Children.Add(tools);
         figure.PointerEntered += (_, _) => tools.Opacity = 1; figure.PointerExited += (_, _) => tools.Opacity = pinned ? 1 : 0;
-        picture.PointerPressed += (_, args) => { if (args.GetCurrentPoint(picture).Properties.IsLeftButtonPressed) Win32.BeginDrag(hwnd); };
+        picture.PointerPressed += (_, args) =>
+        {
+            if (args.Pointer.PointerDeviceType != PointerDeviceType.Mouse && args.GetCurrentPoint(picture).Properties.IsLeftButtonPressed)
+                Win32.BeginDrag(hwnd);
+        };
         root.Children.Add(figure);
+        root.PointerPressed += (_, args) => BeginMove(args, figure);
+        root.PointerMoved += (_, args) => MoveCard(args);
+        root.PointerReleased += (_, args) => { if (!args.GetCurrentPoint(root).Properties.IsLeftButtonPressed) EndMove(args); };
+        root.PointerCanceled += (_, args) => EndMove(args);
+        root.PointerCaptureLost += (_, args) => EndMove(args);
         view.Body.Padding = new Thickness(14, 10, 14, 12);
         scroller.Content = view.Body; Grid.SetRow(scroller, 1); root.Children.Add(scroller);
         var bottom = new Grid { Padding = new Thickness(12, 8, 4, 6), BorderBrush = Ui.CardStroke, BorderThickness = new Thickness(0, 1, 0, 0) };
@@ -80,6 +95,49 @@ internal sealed class ResultCard : Window
         view.Changed += QueueFit;
         view.Body.SizeChanged += (_, _) => QueueFit(); view.Footer.SizeChanged += (_, _) => QueueFit();
         view.Render();
+    }
+
+    // BeginMove 仅接受顶部图片区域和留白的鼠标左键按下，并记下鼠标与窗口的屏幕坐标
+    private void BeginMove(PointerRoutedEventArgs args, FrameworkElement figure)
+    {
+        if (movePointerId.HasValue || args.Pointer.PointerDeviceType != PointerDeviceType.Mouse) return;
+        var point = args.GetCurrentPoint(figure);
+        if (point.Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed || point.Position.Y >= figure.ActualHeight) return;
+        var toolsPoint = args.GetCurrentPoint(tools).Position;
+        if (toolsPoint.X >= 0 && toolsPoint.X < tools.ActualWidth && toolsPoint.Y >= 0 && toolsPoint.Y < tools.ActualHeight) return;
+        if (!Win32.GetCursorPos(out moveCursorStart) || !Win32.GetWindowRect(hwnd, out moveWindowStart) || !root.CapturePointer(args.Pointer)) return;
+        movePointerId = args.Pointer.PointerId;
+        args.Handled = true;
+    }
+
+    // MoveCard 用鼠标在屏幕上的位移调整窗口位置，保留抓住时的相对偏移
+    private void MoveCard(PointerRoutedEventArgs args)
+    {
+        if (movePointerId != args.Pointer.PointerId) return;
+        if (!args.GetCurrentPoint(root).Properties.IsLeftButtonPressed)
+        {
+            EndMove(args);
+            return;
+        }
+        if (!Win32.GetCursorPos(out var cursor)) return;
+        Win32.SetWindowPos(hwnd, IntPtr.Zero,
+            moveWindowStart.Left + cursor.X - moveCursorStart.X,
+            moveWindowStart.Top + cursor.Y - moveCursorStart.Y, 0, 0,
+            Win32.SWP_NOSIZE | Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE);
+        args.Handled = true;
+    }
+
+    // EndMove 松开左键、取消或失去捕获时结束拖动，再处理拖动期间积压的布局更新
+    private void EndMove(PointerRoutedEventArgs args)
+    {
+        if (movePointerId != args.Pointer.PointerId) return;
+        movePointerId = null;
+        root.ReleasePointerCapture(args.Pointer);
+        if (fitAfterMove)
+        {
+            fitAfterMove = false;
+            QueueFit();
+        }
     }
 
     private void SetPinned(bool value)
@@ -178,6 +236,11 @@ internal sealed class ResultCard : Window
     private void Fit()
     {
         if (userSized) return;
+        if (movePointerId.HasValue)
+        {
+            fitAfterMove = true;
+            return;
+        }
         var current = shown ? root.XamlRoot?.RasterizationScale ?? scale : scale;
         var size = AppWindow.Size;
         var position = AppWindow.Position;
