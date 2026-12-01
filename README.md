@@ -123,7 +123,7 @@ https://github.com/user-attachments/assets/你的视频ID
 ### 视频字幕学习：行间旁注、重点表达与四档字幕中控
 
 <p align="center">
-  <img src="docs/assets/translation-panel.png" alt="FloWord 视频字幕学习面板：行间旁注、表达卡与循环精听" width="92%" />
+  <img src="docs/assets/video-panel-011.png" alt="FloWord 视频字幕学习面板：行间旁注、表达卡与循环精听" width="92%" />
 </p>
 
 <p align="center">
@@ -150,7 +150,7 @@ https://github.com/user-attachments/assets/你的视频ID
 </p>
 
 <p align="center">
-  <img src="docs/assets/web-selection.png" alt="FloWord Chrome / Edge 扩展网页划词翻译" width="92%" />
+  <img src="docs/assets/web-selection-011.png" alt="FloWord Chrome / Edge 扩展网页划词翻译" width="92%" />
 </p>
 
 ### 查词、多来源单词本与 FSRS 间隔复习
@@ -171,7 +171,7 @@ https://github.com/user-attachments/assets/你的视频ID
 <summary><b>更多界面：扩展完整单词本 & 分类设置 / 应用内自动更新</b></summary>
 <br />
 <p align="center">
-  <img src="docs/assets/wordbook.png" alt="FloWord 扩展端完整单词本" width="90%" />
+  <img src="docs/assets/wordbook-ext-011.png" alt="FloWord 扩展端完整单词本" width="90%" />
 </p>
 <p align="center">
   <img src="docs/assets/desktop-settings-update.png" alt="FloWord 分类设置中心与 GitHub Releases 应用内自动更新" width="90%" />
